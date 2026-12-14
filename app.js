@@ -311,7 +311,7 @@ document.addEventListener("click", async (e) => {
 $("#settings-btn").addEventListener("click", () => {
   const box = $("#qr");
   box.innerHTML = "";
-  if (window.QRCode && getKey()) new QRCode(box, { text: location.origin + "/#k=" + getKey(), width: 180, height: 180 });
+  if (window.QRCode && getKey()) new QRCode(box, { text: location.origin + location.pathname + "#k=" + getKey(), width: 180, height: 180 });
   $("#ext-state").textContent = document.documentElement.dataset.snagExtension ? "The extension is installed and paired." : "No extension detected in this browser.";
   $("#settings").showModal();
 });
