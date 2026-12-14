@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SplitSnag</title>
+<meta name="theme-color" content="#0A1628">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://ezjofxztpgzlxbteiocr.supabase.co">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="gate" class="gate" hidden>
+  <form id="gate-form" class="gate-card">
+    <div class="mark" aria-hidden="true"><span class="num">1</span><span class="bar"></span><span class="den">40</span><span class="arrow">→</span><span class="one">1</span></div>
+    <h1>SplitSnag</h1>
+    <p>Open the dashboard shortcut on your PC once, or paste your dashboard key.</p>
+    <label for="gate-key">Dashboard key</label>
+    <input id="gate-key" type="password" autocomplete="off" spellcheck="false" placeholder="snag_dash_…" required>
+    <button type="submit" class="btn primary">Open dashboard</button>
+    <p id="gate-error" class="error" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <a class="brand" href="/" aria-label="SplitSnag home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="72 12" transform="rotate(-90 16 16)"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg>
+      <span>SplitSnag</span>
+    </a>
+    <div id="engine" class="engine" aria-live="polite"></div>
+    <button id="settings-btn" class="icon-btn" aria-label="Settings and pairing" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <section class="hero" id="hero" aria-label="Next split"></section>
+
+    <section class="money" aria-label="Profit and loss">
+      <div class="pnl">
+        <p class="k">Total profit</p>
+        <p class="big" id="pnl-total">$0.00</p>
+        <p class="sub" id="pnl-split"></p>
+        <svg id="pnl-chart" class="chart" viewBox="0 0 600 140" preserveAspectRatio="none" role="img" aria-label="Cumulative profit over time"></svg>
+      </div>
+      <dl class="facts" id="facts"></dl>
+    </section>
+
+    <section class="block" aria-labelledby="up-h">
+      <div class="block-head"><h2 id="up-h">Upcoming splits</h2><p class="hint" id="up-hint"></p></div>
+      <ol class="splits" id="upcoming"></ol>
+    </section>
+
+    <div class="two">
+      <section class="block" aria-labelledby="pos-h">
+        <div class="block-head"><h2 id="pos-h">Open positions</h2></div>
+        <div id="positions"></div>
+      </section>
+      <section class="block" aria-labelledby="br-h">
+        <div class="block-head"><h2 id="br-h">Brokers</h2><p class="hint">Share of accounts that got the round-up</p></div>
+        <ul class="brokers" id="brokers"></ul>
+      </section>
+    </div>
+
+    <div class="two">
+      <section class="block" aria-labelledby="act-h">
+        <div class="block-head"><h2 id="act-h">Activity</h2></div>
+        <ul class="feed" id="activity"></ul>
+      </section>
+      <section class="block" aria-labelledby="hist-h">
+        <div class="block-head"><h2 id="hist-h">Closed and skipped</h2></div>
+        <ul class="history" id="history"></ul>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="settings" class="sheet" aria-labelledby="set-h">
+    <form method="dialog">
+      <h2 id="set-h">Settings</h2>
+      <h3>Add to your phone</h3>
+      <p>Scan this with your phone camera, open the link, then use Share → Add to Home Screen.</p>
+      <div id="qr" class="qr" aria-label="Pairing code for your phone"></div>
+      <h3>Chrome extension</h3>
+      <p>Open this page once in Chrome with the SplitSnag extension installed and it pairs itself.</p>
+      <p id="ext-state" class="hint"></p>
+      <h3>This device</h3>
+      <button type="button" id="signout" class="btn ghost">Forget the key on this device</button>
+      <button class="btn primary" value="close">Done</button>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>
