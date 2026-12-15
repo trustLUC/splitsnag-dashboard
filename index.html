@@ -43,10 +43,17 @@
     </button>
   </header>
 
-  <main>
-    <section class="hero" id="hero" aria-label="Next split"></section>
+  <nav class="tabs" aria-label="Sections">
+    <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#sell" data-tab="sell">Hold &amp; sell</a>
+    <a href="#brokers" data-tab="brokers">Brokers</a>
+    <a href="#activity" data-tab="activity">Activity</a>
+  </nav>
 
-    <section class="money" aria-label="Profit and loss">
+  <main>
+    <section class="hero" data-panel="overview" id="hero" aria-label="Next split"></section>
+
+    <section class="money" data-panel="overview" aria-label="Profit and loss">
       <div class="pnl">
         <p class="k">Total profit</p>
         <p class="big" id="pnl-total">$0.00</p>
@@ -56,20 +63,32 @@
       <dl class="facts" id="facts"></dl>
     </section>
 
-    <section class="block" aria-labelledby="lg-h">
+    <section class="block" data-panel="brokers" aria-labelledby="lg-h">
       <div class="block-head"><h2 id="lg-h">Broker logins</h2>
         <div class="head-right"><p class="hint" id="lg-hint"></p><button class="btn small" id="check-logins" type="button">Check logins now</button></div></div>
       <div class="lg-sum" id="lg-sum"></div>
       <ul class="logins" id="logins"></ul>
     </section>
 
-    <section class="block" aria-labelledby="bk-h">
+    <section class="block" data-panel="brokers" aria-labelledby="bk-h">
       <div class="block-head"><h2 id="bk-h">Who has what</h2><p class="hint">Each broker, each ticker</p></div>
       <div class="grid-wrap" id="books"></div>
       <ul class="legend" id="legend" aria-label="What the marks mean"></ul>
     </section>
 
-    <section class="block" aria-labelledby="hd-h">
+    <section class="block" data-panel="sell" aria-labelledby="sl-h">
+      <div class="block-head"><h2 id="sl-h">Sell a ticker</h2><p class="hint">For a sell alert you saw, or anything not listed below</p></div>
+      <form class="sell-form" id="sell-form">
+        <label>Ticker<input id="sf-t" required maxlength="12" autocomplete="off" spellcheck="false" placeholder="SMTK"></label>
+        <label>Broker<select id="sf-b"></select></label>
+        <label>What<select id="sf-w"><option value="all">Everything I hold</option><option value="whole">Whole shares only</option><option value="fraction">Leftover fraction only</option></select></label>
+        <button class="btn primary" type="submit">Sell</button>
+      </form>
+      <p class="hint" id="sf-held"></p>
+      <ul class="sells" id="sells"></ul>
+    </section>
+
+    <section class="block" data-panel="sell" aria-labelledby="hd-h">
       <div class="block-head"><h2 id="hd-h">Everything you hold</h2>
         <div class="head-right"><p class="hint" id="hd-hint"></p>
           <input id="hd-q" class="search" type="search" placeholder="Find a ticker" aria-label="Find a ticker">
@@ -78,12 +97,12 @@
       <p class="hint hd-note">Leftover = a fraction that didn’t round up. SplitSnag sells it automatically after it sits 5 trading days, and waits out Public’s 90-day fee window.</p>
     </section>
 
-    <section class="block" aria-labelledby="up-h">
+    <section class="block" data-panel="overview" aria-labelledby="up-h">
       <div class="block-head"><h2 id="up-h">Upcoming splits</h2><p class="hint" id="up-hint"></p></div>
       <ol class="splits" id="upcoming"></ol>
     </section>
 
-    <div class="two">
+    <div class="two" data-panel="overview">
       <section class="block" aria-labelledby="pos-h">
         <div class="block-head"><h2 id="pos-h">Open positions</h2></div>
         <div id="positions"></div>
@@ -94,7 +113,7 @@
       </section>
     </div>
 
-    <div class="two">
+    <div class="two" data-panel="activity">
       <section class="block" aria-labelledby="act-h">
         <div class="block-head"><h2 id="act-h">Activity</h2></div>
         <ul class="feed" id="activity"></ul>
@@ -120,6 +139,16 @@
       <button class="btn primary" value="close">Done</button>
     </form>
   </dialog>
+  <dialog id="sell-dlg" class="sheet" aria-labelledby="sell-h">
+    <form id="sell-confirm" method="dialog">
+      <h2 id="sell-h"></h2>
+      <p id="sell-text"></p>
+      <p class="hint">This places real sell orders from your PC at market price. If the market is closed, it sells at the next open.</p>
+      <div class="code-actions"><button class="btn danger" id="sell-go" type="submit">Sell</button>
+        <button class="btn ghost" id="sell-cancel" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+
   <dialog id="code-dlg" class="sheet code-sheet" aria-labelledby="code-h">
     <form id="code-form" method="dialog">
       <p class="when" id="code-when"></p>
