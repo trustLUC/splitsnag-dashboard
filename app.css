@@ -200,6 +200,21 @@ h2 { margin: 0; font-size: 20px; font-weight: 700; font-variation-settings: "wdt
 .login summary { cursor: pointer; color: var(--ice); }
 .login details ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; max-height: 180px; overflow: auto; font-variant-numeric: tabular-nums; }
 
+.lg-sum { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; margin-top: 14px; }
+.lg-sum:empty { display: none; }
+.lg-total { display: flex; align-items: baseline; gap: 10px; }
+.lg-total b { font-size: 48px; line-height: 1; font-weight: 800; font-variation-settings: var(--wide); color: #9ff0c9; font-variant-numeric: tabular-nums; }
+.lg-total span { color: var(--mute); font-size: 16px; }
+.lg-parts { display: flex; gap: 8px; flex-wrap: wrap; }
+.lg-sum .hint { flex-basis: 100%; }
+.ok-chip { border-color: rgba(74,222,155,.4); }
+.ok-chip b { color: #9ff0c9; margin-left: 4px; }
+.bad-chip { border-color: rgba(242,84,91,.6); color: #ffb3b6; }
+.acct-chip { text-decoration: none; border-color: rgba(74,222,155,.45); color: #9ff0c9; }
+.acct-chip.warn { border-color: rgba(245,181,68,.6); color: #f8d28d; }
+.fact-link { color: inherit; text-decoration: none; }
+.facts dd small { display: block; font-size: 13px; color: var(--mute); font-weight: 400; margin-top: 4px; }
+
 /* ---------- who has what ---------- */
 .grid-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; }
 .grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 560px; font-size: 14px; }
@@ -267,6 +282,8 @@ p.off { margin: 10px 14px; }
 @media (max-width: 520px) {
   .engine .chip { display: none; }
   .engine .chip.keep { display: inline-block; }
+  .engine { flex: 1 1 0; min-width: 0; }
+  .engine .chip { white-space: normal; text-align: center; }
   .count div { min-width: 0; flex: 1; padding: 10px 6px; }
   .count b { font-size: 26px; }
   .track { grid-template-columns: repeat(5, minmax(0, 1fr)); }

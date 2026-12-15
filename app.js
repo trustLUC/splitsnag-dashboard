@@ -129,6 +129,7 @@ function renderEngine() {
     <span class="chip keep"><span class="dot ${online ? "on" : "off"}"></span> ${online ? "PC running" : st?.heartbeat ? "PC offline, last seen " + esc(ago(st.heartbeat)) : "PC hasn’t connected yet"}</span>
     ${info.dry_run === false ? '<span class="chip live">Live trading</span>' : '<span class="chip dry">Dry run</span>'}
     ${info.auto_buy ? '<span class="chip">Auto-buy on</span>' : '<span class="chip">Auto-buy off</span>'}
+    ${(() => { const c = connected(); return c.hs.length ? `<a class="chip keep acct-chip ${c.bad.length ? "warn" : ""}" href="#lg-h">${c.accts} accounts connected${c.bad.length ? ` · ${c.bad.length} login problem${c.bad.length > 1 ? "s" : ""}` : ""}</a>` : ""; })()}
     ${info.last_scan ? `<span class="chip">Scanned ${esc(ago(info.last_scan))}</span>` : ""}`;
 }
 
@@ -238,7 +239,7 @@ function renderMoney(p) {
     <div><dt>Splits played</dt><dd>${bought}</dd></div>
     <div><dt>Round-up rate</dt><dd>${p.hitRate == null ? "—" : Math.round(p.hitRate * 100) + "%"}</dd></div>
     <div><dt>Accounts holding</dt><dd>${p.openAccts}</dd></div>
-    <div><dt>Brokers</dt><dd>${(state.status?.info?.brokers || []).length || "—"}</dd></div>`;
+    <div><dt>Accounts connected</dt><dd>${(() => { const c = connected(); return c.hs.length ? `<a class="fact-link" href="#lg-h">${c.accts}</a><small>${c.ok.length} of ${c.hs.length} brokers${c.bad.length ? `, ${c.bad.length} problem` : ""}</small>` : "—"; })()}</dd></div>`;
   const svg = $("#pnl-chart");
   const pts = [{ v: 0 }, ...p.timeline];
   if (pts.length < 2) { svg.innerHTML = `<text x="0" y="80" fill="#8BA0C0" font-size="15">Profit builds here as round-up shares sell.</text>`; return; }
@@ -306,6 +307,12 @@ const activeBrokers = () => brokerOrder().filter((b) => {
   return !h || h.state !== "not_set_up" || state.splits.some((s) => (s.books || []).some((k) => k.broker === b && k.state !== "not_set_up"));
 });
 
+function connected() {
+  const hs = (state.status?.health || []).filter((h) => h.state !== "not_set_up");
+  const ok = hs.filter((h) => h.state === "ok"), bad = hs.filter((h) => h.state === "failed");
+  return { hs, ok, bad, accts: ok.reduce((n, h) => n + (h.accounts?.length || h.configured || 0), 0) };
+}
+
 function renderLogins() {
   const hs = health();
   const pending = state.pending.some((p) => p.action === "check_logins") || sent.has("*");
@@ -314,12 +321,16 @@ function renderLogins() {
   btn.textContent = pending ? "Checking… (your PC logs in to each broker)" : "Check logins now";
   if (!hs.length) {
     $("#logins").innerHTML = `<li class="empty-note">Login status shows here after your PC restarts with the latest SplitSnag.</li>`;
-    $("#lg-hint").textContent = "";
+    $("#lg-hint").textContent = ""; $("#lg-sum").innerHTML = "";
     return;
   }
-  const ok = hs.filter((h) => h.state === "ok"), accts = ok.reduce((n, h) => n + (h.accounts?.length || h.configured || 0), 0);
+  const c = connected();
   const last = hs.map((h) => h.checked_at).filter(Boolean).sort().pop();
-  $("#lg-hint").textContent = `${ok.length} of ${hs.filter((h) => h.state !== "not_set_up").length} logged in · ${accts} accounts` + (last ? ` · checked ${ago(last)}` : "");
+  $("#lg-hint").textContent = last ? `Checked ${ago(last)}` : "";
+  $("#lg-sum").innerHTML = `<div class="lg-total"><b>${c.accts}</b><span>account${c.accts === 1 ? "" : "s"} connected</span></div>
+    <div class="lg-parts">${c.ok.map((h) => `<span class="chip ok-chip">${esc(bname(h.broker))} <b>${h.accounts?.length || h.configured || 0}</b></span>`).join("")}
+      ${c.bad.map((h) => `<span class="chip bad-chip">${esc(bname(h.broker))} login problem</span>`).join("")}</div>
+    <p class="hint">${c.ok.length} of ${c.hs.length} brokers logged in${c.bad.length ? ` · ${c.bad.length} need${c.bad.length === 1 ? "s" : ""} attention` : ""}</p>`;
   const order = { ok: 0, failed: 1, unknown: 2, not_set_up: 3 };
   $("#logins").innerHTML = [...hs].sort((a, b) => order[a.state] - order[b.state]).map((h) => {
     const [label, tone] = LOGIN[h.state] || LOGIN.unknown;
