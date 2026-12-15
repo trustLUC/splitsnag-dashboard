@@ -68,6 +68,15 @@
       <ul class="legend" id="legend" aria-label="What the marks mean"></ul>
     </section>
 
+    <section class="block" aria-labelledby="hd-h">
+      <div class="block-head"><h2 id="hd-h">Everything you hold</h2>
+        <div class="head-right"><p class="hint" id="hd-hint"></p>
+          <input id="hd-q" class="search" type="search" placeholder="Find a ticker" aria-label="Find a ticker">
+          <label class="toggle"><input type="checkbox" id="hd-left"> Leftovers only</label></div></div>
+      <div class="grid-wrap" id="holdings"></div>
+      <p class="hint hd-note">Leftover = a fraction that didn’t round up. SplitSnag sells it automatically after it sits 5 trading days, and waits out Public’s 90-day fee window.</p>
+    </section>
+
     <section class="block" aria-labelledby="up-h">
       <div class="block-head"><h2 id="up-h">Upcoming splits</h2><p class="hint" id="up-hint"></p></div>
       <ol class="splits" id="upcoming"></ol>
@@ -110,6 +119,18 @@
       <button class="btn primary" value="close">Done</button>
     </form>
   </dialog>
+  <dialog id="code-dlg" class="sheet code-sheet" aria-labelledby="code-h">
+    <form id="code-form" method="dialog">
+      <p class="when" id="code-when"></p>
+      <h2 id="code-h"></h2>
+      <p class="hint" id="code-text"></p>
+      <input id="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false" aria-describedby="code-text code-err">
+      <p id="code-err" class="error" role="alert"></p>
+      <div class="code-actions"><button class="btn primary" id="code-send" type="submit">Send code</button>
+        <button class="btn ghost" id="code-later" type="button">Not now</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
