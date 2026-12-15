@@ -408,15 +408,87 @@ function renderHoldings() {
         : h.leftover === "cant_sell" ? `<span class="lt bad" title="The broker won’t sell this fraction">Can’t sell</span>`
         : `<span class="lt wait" title="Leftover fraction">${h.fractions} leftover${h.fractions > 1 ? "s" : ""}${when ? ", sells " + esc(when) : ""}</span>`;
     }
-    return `<td class="hc" title="${esc(`${bname(h.broker)}: ${h.qty} shares in ${h.accounts} account${h.accounts > 1 ? "s" : ""}, ${money(h.value)}`)}">${whole}${whole && tag ? "<br>" : ""}${tag}</td>`;
+    const queued = sellPending(h.ticker, h.broker);
+    const sell = queued ? `<span class="lt selling">Sell sent</span>`
+      : `<button type="button" class="sell-btn" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="Sell ${esc(h.ticker)} at ${esc(bname(h.broker))}">Sell</button>`;
+    return `<td class="hc" title="${esc(`${bname(h.broker)}: ${h.qty} shares in ${h.accounts} account${h.accounts > 1 ? "s" : ""}, ${money(h.value)}`)}">${whole}${whole && tag ? "<br>" : ""}${tag}<div class="hc-sell">${sell}</div></td>`;
   };
-  $("#holdings").innerHTML = tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th></tr></thead><tbody>
+  $("#holdings").innerHTML = tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
     ${tickers.map((t) => {
       const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
-      return `<tr><th scope="row"><span class="tk">${esc(t)}</span></th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td></tr>`;
+      return `<tr><th scope="row"><span class="tk">${esc(t)}</span></th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all" data-sell="${esc(t)}|all">Sell all</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`;
 }
 $("#hd-q").addEventListener("input", renderHoldings);
+
+// ---------- manual sells ----------
+const sellPending = (t, b) => state.pending.some((p) => p.action === "sell" && (p.split_id === `${t}|${b}` || p.split_id === `${t}|all`))
+  || sent.has(`sell:${t}|${b}`) || sent.has(`sell:${t}|all`);
+const WHAT = { all: "everything you hold", whole: "the whole shares", fraction: "the leftover fraction" };
+function heldText(t) {
+  const rows = (state.status?.holdings || []).filter((h) => h.ticker === t);
+  if (!rows.length) return (state.status?.holdings || []).length
+    ? `You don’t hold ${t} at any broker, as of the last login check.`
+    : `Holdings show after the next login check, so SplitSnag looks up ${t} when it sells.`;
+  return `You hold ${t}: ` + rows.map((h) => `${bname(h.broker)} ${h.qty} sh in ${h.accounts} acct${h.accounts > 1 ? "s" : ""} (${money(h.value)})`).join(", ") + ".";
+}
+function renderSells() {
+  const sel = $("#sf-b"), cur = sel.value;
+  const bs = brokerOrder().filter((b) => (health().find((x) => x.broker === b)?.state ?? "ok") !== "not_set_up");
+  sel.innerHTML = `<option value="all">Every broker</option>` + bs.map((b) => `<option value="${esc(b)}">${esc(bname(b))}</option>`).join("");
+  if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  const t = $("#sf-t").value.trim().toUpperCase();
+  $("#sf-held").textContent = t ? heldText(t) : "";
+  const mine = [...state.pending.filter((p) => p.action === "sell").map((p) => p.args || { ticker: p.split_id.split("|")[0], broker: p.split_id.split("|")[1] })];
+  for (const [k] of sent) if (k.startsWith("sell:")) { const [tk, b] = k.slice(5).split("|"); if (!mine.some((m) => m.ticker === tk && m.broker === b)) mine.push({ ticker: tk, broker: b }); }
+  $("#sells").innerHTML = mine.map((m) => `<li><span class="tk">${esc(m.ticker)}</span> at ${m.broker === "all" ? "every broker" : esc(bname(m.broker))}: sent, waiting for your PC</li>`).join("");
+}
+$("#sf-t").addEventListener("input", renderSells);
+let sellAsk = null;
+function askSell(ticker, broker, what = "all") {
+  if (!/^[A-Z0-9.\-]{1,12}$/.test(ticker)) { toast("Type a ticker, like SMTK."); return; }
+  sellAsk = { ticker, broker, what };
+  const where = broker === "all" ? "at every broker" : `at ${bname(broker)}`;
+  $("#sell-h").textContent = `Sell ${ticker} ${where}?`;
+  $("#sell-text").textContent = `Your PC sells ${WHAT[what]} in ${ticker} ${where}, in every account that holds it. ${heldText(ticker)}`;
+  $("#sell-go").textContent = `Sell ${ticker}`;
+  $("#sell-dlg").showModal();
+}
+$("#sell-form").addEventListener("submit", (e) => { e.preventDefault(); askSell($("#sf-t").value.trim().toUpperCase(), $("#sf-b").value, $("#sf-w").value); });
+$("#sell-cancel").addEventListener("click", () => { sellAsk = null; $("#sell-dlg").close(); });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-sell]");
+  if (!b) return;
+  const [t, br] = b.dataset.sell.split("|");
+  askSell(t, br, "all");
+});
+$("#sell-confirm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const a = sellAsk; if (!a) return;
+  $("#sell-go").disabled = true;
+  try {
+    if (!DEMO) {
+      const r = await fetch(API + "/command", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify({ action: "sell", ...a }) });
+      if (!r.ok) throw new Error(String(r.status));
+    }
+    sent.set(`sell:${a.ticker}|${a.broker}`, "sell");
+    $("#sell-dlg").close(); sellAsk = null; $("#sf-t").value = "";
+    toast(`Sell sent. Your PC sells ${a.ticker} within a minute while the market is open.`);
+    render();
+  } catch {
+    toast("Couldn’t reach the server. Check your connection and try again.");
+  } finally { $("#sell-go").disabled = false; }
+});
+
+// ---------- tabs ----------
+const TABS = ["overview", "sell", "brokers", "activity"];
+function showTab() {
+  const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  document.querySelectorAll("[data-panel]").forEach((el) => { el.hidden = el.dataset.panel !== t; });
+  document.querySelectorAll(".tabs a").forEach((a) => a.setAttribute("aria-current", a.dataset.tab === t ? "page" : "false"));
+}
+window.addEventListener("hashchange", () => { showTab(); scrollTo(0, 0); });
+showTab();
 $("#hd-left").addEventListener("change", renderHoldings);
 
 function heroBooks(s) {
@@ -430,7 +502,7 @@ function heroBooks(s) {
 
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
+  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
 }
 
 // ---------- actions ----------
