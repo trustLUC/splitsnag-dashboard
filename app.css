@@ -231,6 +231,33 @@ p.off { margin: 10px 14px; }
 .hero-books li { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 12px 4px 4px; border-radius: 10px; background: rgba(10,22,40,.45); }
 .hero-books .mk { width: 24px; height: 24px; font-size: 13px; }
 
+/* ---------- everything you hold ---------- */
+.search { background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 14px; width: 150px; }
+.search:focus { border-color: var(--blue); outline: none; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--mute); cursor: pointer; }
+.toggle input { accent-color: var(--blue); }
+#holdings { max-height: 560px; overflow: auto; }
+.grid.hold thead th { position: sticky; top: 0; z-index: 2; }
+.grid.hold thead th:first-child { z-index: 3; }
+.hc { font-size: 13px; color: var(--mute); line-height: 1.5; }
+.hc b { color: var(--text); font-variant-numeric: tabular-nums; }
+.lt { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; white-space: nowrap; }
+.lt.wait { background: rgba(245,181,68,.12); color: #f8d28d; }
+.lt.selling { background: rgba(59,130,246,.2); color: var(--ice); }
+.lt.bad { background: rgba(242,84,91,.16); color: #ffb3b6; }
+.grid.hold td.num-t { color: var(--text); text-align: right; }
+.hd-note { margin-top: 10px; font-size: 13px; }
+
+/* ---------- 2FA code popup ---------- */
+.code-sheet { max-width: 420px; }
+.code-sheet h2 { margin: 2px 0 6px; font-size: 24px; font-variation-settings: var(--wide); }
+.code-sheet .when { margin: 0; color: var(--amber); font-size: 14px; font-variant-numeric: tabular-nums; }
+#code-in { width: 100%; margin-top: 16px; padding: 14px 16px; font: 700 30px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .28em; text-align: center;
+  background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+#code-in:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px rgba(59,130,246,.3); }
+.code-actions { display: flex; gap: 10px; margin-top: 8px; }
+.code-actions .btn { flex: 1; }
+
 @media (max-width: 960px) {
   .hero, .money, .two { grid-template-columns: minmax(0, 1fr); }
   .split { grid-template-columns: 1fr; gap: 12px; }
