@@ -558,14 +558,15 @@ async function pollCodes() {
     } catch { return; }
   }
   const apps = list.filter((c) => c.kind === "app" && !codeSeen.has(c.id));
-  for (const a of apps) { codeSeen.add(a.id); toast(`${bname(a.broker)}: open its app on your phone and approve the sign-in.`); }
+  for (const a of apps) { codeSeen.add(a.id); toast(`${bname(a.broker)}${acctOf(a)}: open its app on your phone and approve the sign-in.`); }
   const next = list.find((c) => c.kind === "code" && !c.answered_at && !codeSeen.has(c.id));
   if (codeOpen && !list.some((c) => c.id === codeOpen.id && !c.answered_at)) closeCode();   // answered elsewhere or expired
   if (next && !codeOpen) openCode(next);
 }
+const acctOf = (c) => { const m = /^Account (\d+):/.exec(c.prompt || ""); return m ? ` account ${m[1]}` : ""; };
 function openCode(c) {
   codeOpen = c;
-  $("#code-h").textContent = `${bname(c.broker)} needs a code`;
+  $("#code-h").textContent = `${bname(c.broker)}${acctOf(c)} needs a code`;
   $("#code-text").textContent = "Type the code from your text message, email or authenticator app. Your PC is waiting to finish the login.";
   $("#code-in").value = ""; $("#code-err").textContent = ""; $("#code-send").disabled = false;
   const end = new Date(c.created_at).getTime() + 4 * 6e4;
