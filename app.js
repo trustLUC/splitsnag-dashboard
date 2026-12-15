@@ -111,7 +111,11 @@ function pnl() {
 const VERDICT = { GO: "Go", RISKY: "Risky", CHECK: "Check", SKIP: "Skip" };
 const FRACTION = { round_up: "Rounds up", cash: "Cash for the fraction", nearest: "Nearest share", round_down: "Rounds down", mixed: "Mixed terms", unknown: "Terms not stated" };
 const STATUS = { new: "New", alerted: "Waiting for buy day", approved: "Approved", skipped: "Skipped", bought: "Bought", dry_bought: "Dry-run bought", selling: "Selling", sell_reminded: "Selling", sold: "Sold", closed: "Closed", gave_up: "Closed" };
-const accounts = () => Math.max(1, (state.status?.info?.brokers || []).length);
+const accounts = () => {
+  const ok = (state.status?.health || []).filter((h) => h.state === "ok");
+  if (ok.length) return Math.max(1, ok.reduce((n, h) => n + (h.accounts?.length || h.configured || 0), 0));
+  return Math.max(1, (state.status?.info?.brokers || []).length);
+};
 
 function upcoming() {
   const t = todayET();
@@ -168,11 +172,12 @@ function renderHero() {
       <p class="deadline">Own 1 share at the close, <strong>${esc(fmtTime(close))}</strong> on ${esc(fmtDay(next.buy_by))}</p>
       <div class="est">
         <p><b>${per != null ? money(per) : "—"}</b><span>per account</span></p>
-        <p><b>${per != null ? money(per * n) : "—"}</b><span>across ${n} broker${n > 1 ? "s" : ""}</span></p>
+        <p><b>${per != null ? money(per * n) : "—"}</b><span>across ${n} ${(state.status?.health || []).some((h) => h.state === "ok") ? "account" : "broker"}${n > 1 ? "s" : ""}</span></p>
         <p><b>${next.price != null ? "$" + Number(next.price).toPrecision(3) : "—"}</b><span>price now</span></p>
       </div>
       <div class="actions">${actionButtons(next)}</div>
-    </div>`;
+    </div>
+    ${heroBooks(next)}`;
   const tick = () => {
     const ms = close.getTime() - Date.now();
     const c = $("#count");
@@ -281,9 +286,101 @@ function renderFeed() {
     <p>${s.verdict === "SKIP" ? esc(FRACTION[s.method] || "Skipped") : esc(STATUS[s.status] || s.status)}</p></li>`).join("") : `<li class="empty-note">Nothing yet.</li>`;
 }
 
+// ---------- broker logins + who has what ----------
+const BNAME = { public: "Public", fidelity: "Fidelity", schwab: "Schwab", robinhood: "Robinhood", sofi: "SoFi", firstrade: "Firstrade",
+  webull: "Webull", tastytrade: "tastytrade", tradier: "Tradier", vanguard: "Vanguard", wellsfargo: "Wells Fargo", fennel: "Fennel" };
+const bname = (b) => BNAME[b] || (b ? b[0].toUpperCase() + b.slice(1) : "");
+const LOGIN = { ok: ["Logged in", "ok"], failed: ["Login problem", "bad"], not_set_up: ["Not set up", "none"], unknown: ["Not checked yet", "none"] };
+const BOOK = {
+  bought: ["✓", "Bought"], owned: ["●", "Already owned"], sold: ["$", "Sold"], dry_run: ["✓", "Dry run"],
+  waiting: ["…", "Waiting for buy day"], missed: ["✕", "Didn’t get it"], login_problem: ["!", "Login problem"],
+  skipped: ["–", "Skipped"], not_set_up: ["", "Not set up"],
+};
+const health = () => state.status?.health || [];
+const brokerOrder = () => {
+  const h = health().map((x) => x.broker);
+  return h.length ? h : (state.status?.info?.brokers || []);
+};
+const activeBrokers = () => brokerOrder().filter((b) => {
+  const h = health().find((x) => x.broker === b);
+  return !h || h.state !== "not_set_up" || state.splits.some((s) => (s.books || []).some((k) => k.broker === b && k.state !== "not_set_up"));
+});
+
+function renderLogins() {
+  const hs = health();
+  const pending = state.pending.some((p) => p.action === "check_logins") || sent.has("*");
+  const btn = $("#check-logins");
+  btn.disabled = pending;
+  btn.textContent = pending ? "Checking… (your PC logs in to each broker)" : "Check logins now";
+  if (!hs.length) {
+    $("#logins").innerHTML = `<li class="empty-note">Login status shows here after your PC restarts with the latest SplitSnag.</li>`;
+    $("#lg-hint").textContent = "";
+    return;
+  }
+  const ok = hs.filter((h) => h.state === "ok"), accts = ok.reduce((n, h) => n + (h.accounts?.length || h.configured || 0), 0);
+  const last = hs.map((h) => h.checked_at).filter(Boolean).sort().pop();
+  $("#lg-hint").textContent = `${ok.length} of ${hs.filter((h) => h.state !== "not_set_up").length} logged in · ${accts} accounts` + (last ? ` · checked ${ago(last)}` : "");
+  const order = { ok: 0, failed: 1, unknown: 2, not_set_up: 3 };
+  $("#logins").innerHTML = [...hs].sort((a, b) => order[a.state] - order[b.state]).map((h) => {
+    const [label, tone] = LOGIN[h.state] || LOGIN.unknown;
+    const n = h.accounts?.length || 0;
+    const count = h.state === "not_set_up" ? "" : `<p class="acct-n"><b>${n || h.configured || 0}</b> account${(n || h.configured) === 1 ? "" : "s"}${h.configured && n && h.configured !== n ? ` <span class="hint">from ${h.configured} login${h.configured > 1 ? "s" : ""}</span>` : ""}</p>`;
+    const list = n ? `<details><summary>Show accounts</summary><ul>${h.accounts.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></details>` : "";
+    return `<li class="login ${tone}">
+      <div class="login-top"><strong>${esc(bname(h.broker))}</strong><span class="lstate"><span class="dot ${tone === "ok" ? "on" : tone === "bad" ? "off" : ""}"></span>${label}</span></div>
+      ${count}
+      ${h.state === "failed" && h.error ? `<p class="lerr">${esc(h.error)}</p>` : ""}
+      ${h.state === "not_set_up" ? `<p class="hint">Run SplitSnag Brokers on your PC to add it.</p>` : h.checked_at ? `<p class="hint">Checked ${esc(ago(h.checked_at))}</p>` : ""}
+      ${list}</li>`;
+  }).join("");
+}
+
+function bookRows() {
+  const t = todayET(), since = addDays(t, -30);
+  return state.splits.filter((s) => s.verdict !== "SKIP" && (s.buy_by >= t || ["bought", "dry_bought", "selling", "sell_reminded", "sold", "closed", "buying"].includes(s.status) || (s.buy_by >= since && s.status !== "skipped")))
+    .sort((a, b) => {
+      const fa = a.buy_by >= t, fb = b.buy_by >= t;
+      if (fa !== fb) return fa ? -1 : 1;                       // upcoming first, soonest at the top
+      return fa ? String(a.buy_by).localeCompare(String(b.buy_by)) : String(b.buy_by).localeCompare(String(a.buy_by));
+    });
+}
+function cell(k) {
+  if (!k) return `<td class="bk none" title="No data yet">·</td>`;
+  const [mark, label] = BOOK[k.state] || ["?", k.state];
+  const frac = k.total > 1 && ["bought", "owned", "sold", "dry_run"].includes(k.state) ? `<small>${k.have}/${k.total}</small>` : "";
+  const tip = label + (k.note ? ": " + k.note : "") + (k.total ? ` (${k.have} of ${k.total} accounts)` : "");
+  return `<td class="bk ${esc(k.state)}" title="${esc(tip)}"><span class="mk" aria-label="${esc(tip)}">${mark}</span>${frac}</td>`;
+}
+function renderBooks() {
+  const rows = bookRows(), cols = activeBrokers();
+  const legend = ["bought", "owned", "sold", "waiting", "missed", "login_problem", "dry_run"];
+  $("#legend").innerHTML = legend.map((k) => `<li><span class="bk ${k}"><span class="mk">${BOOK[k][0]}</span></span>${BOOK[k][1]}</li>`).join("");
+  if (!rows.length) { $("#books").innerHTML = `<p class="empty-note">Splits you can buy show here with a mark for every broker.</p>`; return; }
+  if (!rows.some((s) => (s.books || []).length)) {
+    $("#books").innerHTML = `<p class="empty-note">Restart SplitSnag on your PC to fill this in.</p>`; return;
+  }
+  const off = brokerOrder().filter((b) => !cols.includes(b));
+  $("#books").innerHTML = `<table class="grid"><thead><tr><th scope="col">Ticker</th>${cols.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Got it</th></tr></thead><tbody>
+    ${rows.map((s) => {
+      const by = Object.fromEntries((s.books || []).map((k) => [k.broker, k]));
+      const got = cols.filter((b) => ["bought", "owned", "sold", "dry_run"].includes(by[b]?.state)).length;
+      const live = cols.filter((b) => by[b] && by[b].state !== "not_set_up").length;
+      return `<tr><th scope="row"><span class="tk">${esc(s.ticker)}</span><span class="hint">${s.buy_by >= todayET() ? "buy by " : ""}${esc(fmtDay(s.buy_by))}</span></th>
+        ${cols.map((b) => cell(by[b])).join("")}<td class="got ${got && got === live ? "all" : ""}">${got}/${live}</td></tr>`;
+    }).join("")}</tbody></table>` + (off.length ? `<p class="hint off">Not set up: ${off.map(bname).join(", ")}</p>` : "");
+}
+function heroBooks(s) {
+  const ks = (s.books || []).filter((k) => k.state !== "not_set_up");
+  if (!ks.length) return "";
+  return `<ul class="hero-books" aria-label="Brokers for ${esc(s.ticker)}">${ks.map((k) => {
+    const [mark, label] = BOOK[k.state] || ["?", k.state];
+    return `<li class="bk ${esc(k.state)}" title="${esc(label + (k.note ? ": " + k.note : ""))}"><span class="mk">${mark}</span>${esc(bname(k.broker))}</li>`;
+  }).join("")}</ul>`;
+}
+
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(); renderMoney(p); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
+  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
 }
 
 // ---------- actions ----------
@@ -301,6 +398,23 @@ document.addEventListener("click", async (e) => {
     sent.set(id, action);
     toast(action === "approve" ? `Approval sent. Your PC buys ${ticker} on its buy day.` : `${ticker} skipped. Your PC won’t buy it.`);
     render();
+  } catch {
+    b.disabled = false;
+    toast("Couldn’t reach the server. Check your connection and try again.");
+  }
+});
+
+$("#check-logins").addEventListener("click", async () => {
+  const b = $("#check-logins");
+  b.disabled = true;
+  try {
+    if (!DEMO) {
+      const r = await fetch(API + "/command", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify({ action: "check_logins" }) });
+      if (!r.ok) throw new Error(String(r.status));
+    }
+    sent.set("*", "check_logins");
+    toast("Login check sent. Your PC logs in to each broker; results show here in a few minutes.");
+    renderLogins();
   } catch {
     b.disabled = false;
     toast("Couldn’t reach the server. Check your connection and try again.");
@@ -363,8 +477,29 @@ function demoData() {
     f(aifc, "fidelity", "sell", 1, 2.38, 2), f(aifc, "schwab", "sell", 1, 2.31, 1.5), f(aifc, "webull", "sell", 1, 2.29, 1),
     ...["fidelity", "public", "schwab", "sofi"].map((b) => f(pcsa, b, "buy", 1, 0.21, 4)),
   ];
+  const brokers = ["public", "fidelity", "schwab", "robinhood", "sofi", "webull", "firstrade"];
+  const ago_ = (m) => new Date(Date.now() - m * 6e4).toISOString();
+  const pubAccts = [...Array(14)].map((_, i) => `Public ${i < 7 ? 1 : 2} (xxxx${String(4100 + i * 37).slice(-4)})`);
+  const healthD = [
+    { broker: "public", state: "ok", accounts: pubAccts, configured: 2, error: "", checked_at: ago_(6) },
+    { broker: "fidelity", state: "ok", accounts: ["Fidelity 1 (xxxx2231)", "Fidelity 1 (xxxx9012)"], configured: 1, error: "", checked_at: ago_(6) },
+    { broker: "schwab", state: "ok", accounts: ["Schwab 1 (xxxx7781)"], configured: 1, error: "", checked_at: ago_(6) },
+    { broker: "robinhood", state: "ok", accounts: ["Robinhood 1 (xxxx0450)"], configured: 1, error: "", checked_at: ago_(6) },
+    { broker: "sofi", state: "failed", accounts: [], configured: 1, error: "Login didn’t finish: 2FA code needed", checked_at: ago_(6) },
+    { broker: "webull", state: "not_set_up", accounts: [], configured: 0, error: "", checked_at: ago_(6) },
+    { broker: "firstrade", state: "not_set_up", accounts: [], configured: 0, error: "", checked_at: ago_(6) },
+  ];
+  const tot = Object.fromEntries(healthD.map((h) => [h.broker, h.accounts.length || h.configured]));
+  const bk = (spec) => brokers.map((b) => { const [state, have = 0, note = ""] = spec[b] || ["not_set_up"]; return { broker: b, state, have, total: tot[b], note }; });
+  const W = { public: ["waiting"], fidelity: ["waiting"], schwab: ["waiting"], robinhood: ["waiting"], sofi: ["login_problem", 0, "Login didn’t finish"] };
+  splits[0].books = bk({ ...W, public: ["owned", 14, "14 accounts already had it"] });
+  splits[1].books = bk(W);
+  splits[2].books = bk({ ...W, public: ["owned", 14, "14 accounts already had it"] });
+  splits[3].books = bk(W);
+  splits[4].books = bk({ public: ["bought", 14], fidelity: ["sold", 2], schwab: ["sold", 1], robinhood: ["bought", 1], sofi: ["missed", 0, "login or order failed"] });
+  splits[5].books = bk({ public: ["bought", 14, "holding for fee rule"], fidelity: ["bought", 2], schwab: ["bought", 1], robinhood: ["missed", 0, "timed out"], sofi: ["missed", 0, "login or order failed"] });
   return {
-    status: { heartbeat: new Date().toISOString(), info: { dry_run: true, auto_buy: true, brokers: ["robinhood", "public", "fidelity", "sofi", "schwab", "webull"], last_scan: new Date(Date.now() - 4 * 6e4).toISOString() } },
+    status: { heartbeat: new Date().toISOString(), health: healthD, info: { dry_run: true, auto_buy: true, brokers, last_scan: new Date(Date.now() - 4 * 6e4).toISOString() } },
     splits, fills, pending: [],
     events: [
       { at: new Date(Date.now() - 2 * 6e4).toISOString(), title: "New split: BGL", body: "BGL 1-for-20 GO, buy by today ~$0.68/acct. will auto-buy." },
