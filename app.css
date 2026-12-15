@@ -292,3 +292,23 @@ p.off { margin: 10px 14px; }
   .brokers li { grid-template-columns: 90px 1fr 52px; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* ---------- tabs ---------- */
+.tabs { display: flex; gap: 4px; max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px) 8px; overflow-x: auto; position: sticky; top: 0; z-index: 5; background: var(--ink); }
+.tabs a { color: var(--mute); text-decoration: none; padding: 10px 16px; border-radius: 999px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-current="page"] { color: var(--text); background: var(--deep); border-color: var(--line); }
+[data-panel][hidden] { display: none !important; }
+
+/* ---------- selling ---------- */
+.sell-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.sell-form label { display: grid; gap: 6px; color: var(--mute); font-size: 13px; }
+.sell-form input, .sell-form select { background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; min-width: 140px; }
+.sell-form input { text-transform: uppercase; width: 120px; min-width: 0; }
+.sells { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.sells li { color: var(--mute); }
+.sell-btn { margin-top: 6px; background: none; border: 1px solid var(--line); color: var(--ice); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.sell-btn:hover { border-color: var(--red); color: var(--red); }
+.sell-btn.all { margin: 0; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
