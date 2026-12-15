@@ -369,6 +369,45 @@ function renderBooks() {
         ${cols.map((b) => cell(by[b])).join("")}<td class="got ${got && got === live ? "all" : ""}">${got}/${live}</td></tr>`;
     }).join("")}</tbody></table>` + (off.length ? `<p class="hint off">Not set up: ${off.map(bname).join(", ")}</p>` : "");
 }
+// ---------- everything you hold ----------
+function renderHoldings() {
+  const all = state.status?.holdings || [];
+  if (!all.length) {
+    $("#holdings").innerHTML = `<p class="empty-note">Your positions show here after the next login check.</p>`;
+    $("#hd-hint").textContent = ""; return;
+  }
+  const q = $("#hd-q").value.trim().toUpperCase(), leftOnly = $("#hd-left").checked;
+  const brokers = [...new Set(all.map((h) => h.broker))].sort((a, b) => brokerOrder().indexOf(a) - brokerOrder().indexOf(b));
+  const by = new Map();
+  for (const h of all) { if (!by.has(h.ticker)) by.set(h.ticker, {}); by.get(h.ticker)[h.broker] = h; }
+  let tickers = [...by.keys()].sort();
+  const isLeft = (t) => Object.values(by.get(t)).some((h) => h.fractions > 0);
+  const nLeft = tickers.filter(isLeft).length;
+  const total = all.reduce((n, h) => n + (h.value || 0), 0);
+  $("#hd-hint").textContent = `${tickers.length} tickers · ${money(total)} · ${nLeft} with leftovers`;
+  if (q) tickers = tickers.filter((t) => t.includes(q));
+  if (leftOnly) tickers = tickers.filter(isLeft);
+  const cellH = (h) => {
+    if (!h) return `<td class="hc none">·</td>`;
+    const whole = h.whole ? `<b>${h.whole}</b> acct${h.whole > 1 ? "s" : ""} × ${h.qty / Math.max(1, h.accounts) >= 1 ? Math.round((h.qty) / h.accounts) : 1}` : "";
+    let tag = "";
+    if (h.fractions) {
+      const when = h.sell_on ? fmtDay(h.sell_on) : "";
+      tag = h.leftover === "selling" ? `<span class="lt selling">Selling</span>`
+        : h.leftover === "cant_sell" ? `<span class="lt bad" title="The broker won’t sell this fraction">Can’t sell</span>`
+        : `<span class="lt wait" title="Leftover fraction">${h.fractions} leftover${h.fractions > 1 ? "s" : ""}${when ? ", sells " + esc(when) : ""}</span>`;
+    }
+    return `<td class="hc" title="${esc(`${bname(h.broker)}: ${h.qty} shares in ${h.accounts} account${h.accounts > 1 ? "s" : ""}, ${money(h.value)}`)}">${whole}${whole && tag ? "<br>" : ""}${tag}</td>`;
+  };
+  $("#holdings").innerHTML = tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th></tr></thead><tbody>
+    ${tickers.map((t) => {
+      const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
+      return `<tr><th scope="row"><span class="tk">${esc(t)}</span></th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td></tr>`;
+    }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`;
+}
+$("#hd-q").addEventListener("input", renderHoldings);
+$("#hd-left").addEventListener("change", renderHoldings);
+
 function heroBooks(s) {
   const ks = (s.books || []).filter((k) => k.state !== "not_set_up");
   if (!ks.length) return "";
@@ -380,7 +419,7 @@ function heroBooks(s) {
 
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
+  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
 }
 
 // ---------- actions ----------
@@ -421,6 +460,71 @@ $("#check-logins").addEventListener("click", async () => {
   }
 });
 
+// ---------- 2FA codes: your PC asks, you answer here ----------
+const codeSeen = new Set();   // request ids answered or dismissed on this device
+let codeOpen = null, codeTimer;
+async function pollCodes() {
+  if (document.hidden) return;
+  let list = [];
+  if (DEMO) list = new URLSearchParams(location.search).has("code") ? [{ id: "demo1", broker: "robinhood", kind: "code", prompt: "Enter the sms verification code sent to your device:", created_at: new Date(Date.now() - 20e3).toISOString() }] : [];
+  else {
+    try {
+      const r = await fetch(API + "/codes", { headers: { "x-snag-key": getKey() } });
+      if (!r.ok) return;
+      list = (await r.json()).codes || [];
+    } catch { return; }
+  }
+  const apps = list.filter((c) => c.kind === "app" && !codeSeen.has(c.id));
+  for (const a of apps) { codeSeen.add(a.id); toast(`${bname(a.broker)}: open its app on your phone and approve the sign-in.`); }
+  const next = list.find((c) => c.kind === "code" && !c.answered_at && !codeSeen.has(c.id));
+  if (codeOpen && !list.some((c) => c.id === codeOpen.id && !c.answered_at)) closeCode();   // answered elsewhere or expired
+  if (next && !codeOpen) openCode(next);
+}
+function openCode(c) {
+  codeOpen = c;
+  $("#code-h").textContent = `${bname(c.broker)} needs a code`;
+  $("#code-text").textContent = "Type the code from your text message, email or authenticator app. Your PC is waiting to finish the login.";
+  $("#code-in").value = ""; $("#code-err").textContent = ""; $("#code-send").disabled = false;
+  const end = new Date(c.created_at).getTime() + 4 * 6e4;
+  const tickc = () => {
+    const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+    $("#code-when").textContent = s ? `Waiting ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "Time ran out";
+    if (!s) closeCode();
+  };
+  tickc(); clearInterval(codeTimer); codeTimer = setInterval(tickc, 1000);
+  $("#code-dlg").showModal();
+  $("#code-in").focus();
+  try { navigator.vibrate?.(200); } catch {}
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(`${bname(c.broker)} needs a code`);
+}
+function closeCode() {
+  clearInterval(codeTimer);
+  if (codeOpen) codeSeen.add(codeOpen.id);
+  codeOpen = null;
+  if ($("#code-dlg").open) $("#code-dlg").close();
+}
+$("#code-later").addEventListener("click", closeCode);
+$("#code-dlg").addEventListener("cancel", (e) => { e.preventDefault(); closeCode(); });
+$("#code-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("#code-in").value.replace(/\s+/g, "");
+  if (!/^[0-9A-Za-z]{4,10}$/.test(code)) { $("#code-err").textContent = "Enter the 4 to 10 characters from the message."; return; }
+  $("#code-send").disabled = true;
+  try {
+    if (!DEMO) {
+      const r = await fetch(API + "/code", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify({ id: codeOpen.id, code }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Couldn’t send it."); }
+    }
+    const b = bname(codeOpen.broker);
+    closeCode();
+    toast(`Code sent. Your PC is finishing the ${b} login.`);
+  } catch (err) {
+    $("#code-send").disabled = false;
+    $("#code-err").textContent = err.message === "Failed to fetch" ? "Couldn’t reach the server. Try again." : err.message;
+  }
+});
+document.addEventListener("visibilitychange", pollCodes);
+
 // ---------- settings ----------
 $("#settings-btn").addEventListener("click", () => {
   const box = $("#qr");
@@ -449,6 +553,9 @@ async function start() {
   await refresh();
   clearInterval(start.t);
   start.t = setInterval(refresh, 30000);
+  clearInterval(start.c);
+  pollCodes();
+  start.c = setInterval(pollCodes, 4000);
 }
 takeKeyFromLink();
 if (DEMO || getKey()) start(); else showGate();
@@ -498,8 +605,16 @@ function demoData() {
   splits[3].books = bk(W);
   splits[4].books = bk({ public: ["bought", 14], fidelity: ["sold", 2], schwab: ["sold", 1], robinhood: ["bought", 1], sofi: ["missed", 0, "login or order failed"] });
   splits[5].books = bk({ public: ["bought", 14, "holding for fee rule"], fidelity: ["bought", 2], schwab: ["bought", 1], robinhood: ["missed", 0, "timed out"], sofi: ["missed", 0, "login or order failed"] });
+  const H = (ticker, broker, accounts, qty, price, whole, fractions, leftover = "", sell_on = null) => ({ ticker, broker, accounts, qty, price, value: +(qty * price).toFixed(2), whole, fractions, leftover, sell_on });
+  const holdingsD = [
+    H("BGL", "public", 14, 14, 0.04, 14, 0), H("KAPA", "public", 14, 14, 0.22, 14, 0),
+    H("APRE", "public", 14, 1.75, 1.6, 0, 14, "waiting", addDays(t, 61)), H("CETX", "public", 14, 2.33, 1.55, 0, 14, "waiting", addDays(t, 61)),
+    H("AIFC", "fidelity", 2, 0.05, 2.31, 0, 2, "waiting", addDays(t, 3)), H("AIFC", "robinhood", 1, 1, 2.31, 1, 0),
+    H("PCSA", "schwab", 1, 1, 1.9, 1, 0), H("PCSA", "fidelity", 2, 2, 1.9, 2, 0), H("NIVF", "robinhood", 1, 0.01, 0.05, 0, 1, "cant_sell"),
+    H("SPY", "fidelity", 1, 2, 600, 1, 0), H("YAAS", "public", 14, 2.33, 1.96, 0, 14, "selling", t),
+  ];
   return {
-    status: { heartbeat: new Date().toISOString(), health: healthD, info: { dry_run: true, auto_buy: true, brokers, last_scan: new Date(Date.now() - 4 * 6e4).toISOString() } },
+    status: { heartbeat: new Date().toISOString(), health: healthD, holdings: holdingsD, info: { dry_run: true, auto_buy: true, brokers, last_scan: new Date(Date.now() - 4 * 6e4).toISOString() } },
     splits, fills, pending: [],
     events: [
       { at: new Date(Date.now() - 2 * 6e4).toISOString(), title: "New split: BGL", body: "BGL 1-for-20 GO, buy by today ~$0.68/acct. will auto-buy." },
