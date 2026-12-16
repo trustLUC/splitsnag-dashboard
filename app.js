@@ -458,7 +458,7 @@ function renderHoldings() {
   };
   const left = leftoverPlan();
   const bulk = left.tickers.length ? `<div class="bulk-bar"><button type="button" class="btn danger" id="sell-left">Sell all leftovers · ${left.tickers.length} ticker${left.tickers.length > 1 ? "s" : ""} · ~${money(left.value)}</button>
-    <span class="hint">Every leftover fraction at every broker, in one go. Skips split-pending tickers${left.locked ? ` (${left.locked})` : ""} and Robinhood pieces under $1.</span></div>` : "";
+    <span class="hint">Every leftover fraction at every broker, in one go. Skips split-pending tickers${left.locked ? ` (${left.locked})` : ""}. Robinhood pieces under $1 go out as Sell All.</span></div>` : "";
   $("#holdings").innerHTML = bulk + (tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
     ${tickers.map((t) => {
       const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
@@ -534,7 +534,7 @@ document.addEventListener("click", (e) => {
   $("#sell-h").textContent = `Sell all leftovers?`;
   $("#sell-text").textContent = `Your PC sells the leftover fraction of ${p.tickers.length} ticker${p.tickers.length > 1 ? "s" : ""} ` +
     `(about ${money(p.value)}) at every broker, in one batch: ${p.tickers.join(", ")}. Whole shares stay. Split-pending tickers` +
-    ` and Robinhood pieces under $1 are skipped.`;
+    ` are skipped; Robinhood pieces under $1 sell with Sell All (the whole position in that account).`;
   $("#sell-go").textContent = p.tickers.length > 1 ? `Sell ${p.tickers.length} leftovers` : `Sell the leftover`;
   $("#sell-dlg").showModal();
 });
