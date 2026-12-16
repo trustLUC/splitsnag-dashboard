@@ -82,6 +82,18 @@ main { max-width: 1240px; margin: 0 auto; padding: 8px clamp(16px, 4vw, 40px) 64
 .badge.CHECK { background: rgba(139,160,192,.16); color: var(--mute); }
 .badge.SKIP { background: rgba(242,84,91,.14); color: #ffb3b6; }
 .state { font-size: 14px; color: var(--mute); }
+.hero.idle { align-items: start; }
+.hero.idle .pl { margin: 0; font-size: clamp(52px, 9vw, 112px); line-height: .9; font-weight: 800; font-variation-settings: var(--wide); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hero.idle .pl.up { color: #7CE3A6; }
+.hero.idle .pl.down { color: #ffb3b6; }
+.hero.idle .hint { margin: 14px 0 0; color: var(--mute); font-size: 14px; }
+.hero .works-h { margin: 0; font-size: 15px; font-weight: 600; color: var(--ice); }
+.hero .works-h span { margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: rgba(169,204,255,.16); font-size: 12px; }
+.hero .works { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hero .works li { display: grid; grid-template-columns: 74px 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(10,22,40,.45); font-size: 14px; }
+.hero .works .tk { font-weight: 700; letter-spacing: .02em; }
+.hero .works .st { color: var(--mute); }
+.hero .works .n { color: var(--ice); font-variant-numeric: tabular-nums; }
 .hero.empty .ticker { font-size: clamp(40px, 7vw, 72px); }
 
 /* ---------- money ---------- */
