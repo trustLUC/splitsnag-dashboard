@@ -142,15 +142,45 @@ function actionButtons(s) {
   return approve + `<button class="btn skip" data-act="skip" data-id="${esc(s.id)}">Skip</button>`;
 }
 
+const TO_BUY = new Set(["new", "alerted", "approved", "buying"]);
+const IN_WORKS = new Set(["bought", "dry_bought", "selling", "sell_reminded"]);
+// the top card is only for a split you still have to buy; once it's bought it moves to "In the works"
+const toBuy = () => upcoming().filter((s) => TO_BUY.has(s.status));
+
+function stageOf(s) {
+  const t = todayET();
+  if (s.market_date && s.market_date > t) return `Bought · splits ${fmtDay(s.market_date)}`;
+  if (["selling", "sell_reminded"].includes(s.status)) return "Selling the round-ups";
+  return "Split done · watching for round-ups";
+}
+
 let heroTimer;
-function renderHero() {
-  const next = upcoming()[0];
+function renderHero(p) {
+  const next = toBuy()[0];
   const el = $("#hero");
   clearInterval(heroTimer);
   if (!next) {
-    el.className = "hero empty";
-    el.innerHTML = `<div><p class="when">Nothing to buy right now</p><p class="ticker">All clear</p>
-      <p class="company">SplitSnag checks SEC filings every 15 minutes and puts the next round-up here.</p></div>`;
+    p = p || pnl();
+    const works = state.splits.filter((s) => IN_WORKS.has(s.status))
+      .sort((a, b) => String(a.market_date || "9").localeCompare(String(b.market_date || "9")));
+    const byHand = works.filter((s) => (s.books || []).some((k) => k.state === "manual")).length;
+    el.className = "hero idle";
+    el.innerHTML = `
+      <div>
+        <p class="when">Nothing left to buy</p>
+        <p class="pl ${p.total >= 0 ? "up" : "down"}">${esc(money(p.total, true))}</p>
+        <p class="company">Total P&amp;L · ${esc(money(p.realized, true))} realized, ${esc(money(p.unreal, true))} still open${p.hitRate != null ? ` · ${Math.round(p.hitRate * 100)}% rounded up` : ""}</p>
+        <p class="hint">SplitSnag checks SEC filings every 15 minutes. The next split to buy shows up here.</p>
+      </div>
+      <div class="hero-side">
+        <h2 class="works-h">In the works${works.length ? ` <span>${works.length}</span>` : ""}</h2>
+        ${works.length ? `<ul class="works">${works.slice(0, 6).map((s) => {
+          const o = p.by.get(s.id);
+          return `<li><span class="tk">${esc(s.ticker)}</span><span class="st">${esc(stageOf(s))}</span>${o && o.open ? `<span class="n">${o.open} acct${o.open > 1 ? "s" : ""}</span>` : ""}</li>`;
+        }).join("")}</ul>${works.length > 6 ? `<p class="hint">+${works.length - 6} more on the Hold &amp; sell tab</p>` : ""}`
+          : `<p class="hint">Nothing waiting on a split. Bought tickers show here until they're sold.</p>`}
+        ${byHand ? `<p class="hint">Fidelity is by hand: check the alerts for what to buy or sell there.</p>` : ""}
+      </div>`;
     return;
   }
   el.className = "hero";
@@ -502,7 +532,7 @@ function heroBooks(s) {
 
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
+  renderEngine(); renderHero(p); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
 }
 
 // ---------- actions ----------
