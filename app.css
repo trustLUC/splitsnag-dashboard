@@ -82,6 +82,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 8px clamp(16px, 4vw, 40px) 64
 .badge.CHECK { background: rgba(139,160,192,.16); color: var(--mute); }
 .badge.SKIP { background: rgba(242,84,91,.14); color: #ffb3b6; }
 .state { font-size: 14px; color: var(--mute); }
+.lt.lock { background: rgba(255, 196, 92, .16); color: #FFD58A; }
+.sell-btn.locked { color: #FFD58A; border-color: rgba(255, 196, 92, .45); background: transparent; }
+.lock-pill { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(255, 196, 92, .16); color: #FFD58A; vertical-align: middle; }
+tr.locked-row th[scope="row"], tr.locked-row td { background: rgba(255, 196, 92, .04); }
+#sell-dlg.warn h2 { color: #FFD58A; }
 .hero.idle { align-items: start; }
 .hero.idle .pl { margin: 0; font-size: clamp(52px, 9vw, 112px); line-height: .9; font-weight: 800; font-variation-settings: var(--wide); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .hero.idle .pl.up { color: #7CE3A6; }
