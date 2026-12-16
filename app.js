@@ -325,8 +325,18 @@ const LOGIN = { ok: ["Logged in", "ok"], failed: ["Login problem", "bad"], not_s
 const BOOK = {
   bought: ["✓", "Bought"], owned: ["●", "Already owned"], sold: ["$", "Sold"], dry_run: ["✓", "Dry run"],
   waiting: ["…", "Waiting for buy day"], missed: ["✕", "Didn’t get it"], login_problem: ["!", "Login problem"],
-  skipped: ["–", "Skipped"], not_set_up: ["", "Not set up"],
+  skipped: ["–", "Skipped"], not_set_up: ["", "Not set up"], manual: ["✋", "Buy by hand"],
 };
+// Shares bought for a split that hasn't finished (split pending, or round-up not in yet) must not be sold by
+// accident: selling them gives up the round-up. SplitSnag refuses these unless you press "Sell anyway".
+const PROTECT = new Set(["new", "alerted", "approved", "buying", "bought", "dry_bought"]);
+function protectedWhy(t) {
+  const today = todayET();
+  const s = state.splits.filter((x) => x.ticker === t && PROTECT.has(x.status))
+    .sort((a, b) => String(b.market_date).localeCompare(String(a.market_date)))[0];
+  if (!s || !s.market_date || s.market_date < addDays(today, -14)) return "";
+  return s.market_date > today ? `Bought for split · splits ${fmtDay(s.market_date)}` : "Split done · waiting for the round-up";
+}
 const health = () => state.status?.health || [];
 const brokerOrder = () => {
   const h = health().map((x) => x.broker);
@@ -439,14 +449,18 @@ function renderHoldings() {
         : `<span class="lt wait" title="Leftover fraction">${h.fractions} leftover${h.fractions > 1 ? "s" : ""}${when ? ", sells " + esc(when) : ""}</span>`;
     }
     const queued = sellPending(h.ticker, h.broker);
+    const lock = protectedWhy(h.ticker);
+    if (lock) tag = `<span class="lt lock" title="Selling now gives up the round-up">${esc(lock)}</span>`;
     const sell = queued ? `<span class="lt selling">Sell sent</span>`
+      : lock ? `<button type="button" class="sell-btn locked" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="${esc(h.ticker)} at ${esc(bname(h.broker))} is protected: ${esc(lock)}">🔒 Locked</button>`
       : `<button type="button" class="sell-btn" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="Sell ${esc(h.ticker)} at ${esc(bname(h.broker))}">Sell</button>`;
     return `<td class="hc" title="${esc(`${bname(h.broker)}: ${h.qty} shares in ${h.accounts} account${h.accounts > 1 ? "s" : ""}, ${money(h.value)}`)}">${whole}${whole && tag ? "<br>" : ""}${tag}<div class="hc-sell">${sell}</div></td>`;
   };
   $("#holdings").innerHTML = tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
     ${tickers.map((t) => {
       const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
-      return `<tr><th scope="row"><span class="tk">${esc(t)}</span></th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all" data-sell="${esc(t)}|all">Sell all</button>` : ""}</td></tr>`;
+      const lk = protectedWhy(t);
+      return `<tr class="${lk ? "locked-row" : ""}"><th scope="row"><span class="tk">${esc(t)}</span>${lk ? `<span class="lock-pill">🔒 Split pending</span>` : ""}</th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all${lk ? " locked" : ""}" data-sell="${esc(t)}|all">${lk ? "🔒 Locked" : "Sell all"}</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`;
 }
 $("#hd-q").addEventListener("input", renderHoldings);
@@ -460,7 +474,8 @@ function heldText(t) {
   if (!rows.length) return (state.status?.holdings || []).length
     ? `You don’t hold ${t} at any broker, as of the last login check.`
     : `Holdings show after the next login check, so SplitSnag looks up ${t} when it sells.`;
-  return `You hold ${t}: ` + rows.map((h) => `${bname(h.broker)} ${h.qty} sh in ${h.accounts} acct${h.accounts > 1 ? "s" : ""} (${money(h.value)})`).join(", ") + ".";
+  const lk = protectedWhy(t);
+  return (lk ? `⚠️ ${t} is protected (${lk}). Selling it now gives up the round-up. ` : "") + `You hold ${t}: ` + rows.map((h) => `${bname(h.broker)} ${h.qty} sh in ${h.accounts} acct${h.accounts > 1 ? "s" : ""} (${money(h.value)})`).join(", ") + ".";
 }
 function renderSells() {
   const sel = $("#sf-b"), cur = sel.value;
@@ -477,11 +492,20 @@ $("#sf-t").addEventListener("input", renderSells);
 let sellAsk = null;
 function askSell(ticker, broker, what = "all") {
   if (!/^[A-Z0-9.\-]{1,12}$/.test(ticker)) { toast("Type a ticker, like SMTK."); return; }
-  sellAsk = { ticker, broker, what };
+  const lock = protectedWhy(ticker);
+  sellAsk = { ticker, broker, what, ...(lock ? { force: true } : {}) };
   const where = broker === "all" ? "at every broker" : `at ${bname(broker)}`;
-  $("#sell-h").textContent = `Sell ${ticker} ${where}?`;
-  $("#sell-text").textContent = `Your PC sells ${WHAT[what]} in ${ticker} ${where}, in every account that holds it. ${heldText(ticker)}`;
-  $("#sell-go").textContent = `Sell ${ticker}`;
+  $("#sell-dlg").classList.toggle("warn", !!lock);
+  if (lock) {
+    $("#sell-h").textContent = `${ticker} is waiting for its split. Sell anyway?`;
+    $("#sell-text").textContent = `${lock}. You bought ${ticker} to collect the rounded-up share; selling it now gives that up. ` +
+      `Only continue if you really mean to sell ${ticker} ${where}. ${heldText(ticker).replace(/^⚠️[^.]*\.[^.]*\. /, "")}`;
+    $("#sell-go").textContent = `Sell anyway`;
+  } else {
+    $("#sell-h").textContent = `Sell ${ticker} ${where}?`;
+    $("#sell-text").textContent = `Your PC sells ${WHAT[what]} in ${ticker} ${where}, in every account that holds it. ${heldText(ticker)}`;
+    $("#sell-go").textContent = `Sell ${ticker}`;
+  }
   $("#sell-dlg").showModal();
 }
 $("#sell-form").addEventListener("submit", (e) => { e.preventDefault(); askSell($("#sf-t").value.trim().toUpperCase(), $("#sf-b").value, $("#sf-w").value); });
