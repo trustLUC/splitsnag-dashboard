@@ -456,14 +456,29 @@ function renderHoldings() {
       : `<button type="button" class="sell-btn" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="Sell ${esc(h.ticker)} at ${esc(bname(h.broker))}">Sell</button>`;
     return `<td class="hc" title="${esc(`${bname(h.broker)}: ${h.qty} shares in ${h.accounts} account${h.accounts > 1 ? "s" : ""}, ${money(h.value)}`)}">${whole}${whole && tag ? "<br>" : ""}${tag}<div class="hc-sell">${sell}</div></td>`;
   };
-  $("#holdings").innerHTML = tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
+  const left = leftoverPlan();
+  const bulk = left.tickers.length ? `<div class="bulk-bar"><button type="button" class="btn danger" id="sell-left">Sell all leftovers · ${left.tickers.length} ticker${left.tickers.length > 1 ? "s" : ""} · ~${money(left.value)}</button>
+    <span class="hint">Every leftover fraction at every broker, in one go. Skips split-pending tickers${left.locked ? ` (${left.locked})` : ""} and Robinhood pieces under $1.</span></div>` : "";
+  $("#holdings").innerHTML = bulk + (tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
     ${tickers.map((t) => {
       const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
       const lk = protectedWhy(t);
       return `<tr class="${lk ? "locked-row" : ""}"><th scope="row"><span class="tk">${esc(t)}</span>${lk ? `<span class="lock-pill">🔒 Split pending</span>` : ""}</th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all${lk ? " locked" : ""}" data-sell="${esc(t)}|all">${lk ? "🔒 Locked" : "Sell all"}</button>` : ""}</td></tr>`;
-    }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`;
+    }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`);
 }
 $("#hd-q").addEventListener("input", renderHoldings);
+// every leftover fraction you can sell right now (not split-pending, not already sent, not "can't sell")
+function leftoverPlan() {
+  const out = new Set(); let value = 0, locked = 0;
+  for (const h of state.status?.holdings || []) {
+    if (!h.fractions || h.leftover === "cant_sell") continue;
+    if (protectedWhy(h.ticker)) { locked++; continue; }
+    if (sellPending(h.ticker, h.broker)) continue;
+    out.add(h.ticker);
+    value += Math.max(0, (h.qty || 0) - (h.whole || 0)) * (h.price || 0);
+  }
+  return { tickers: [...out].sort(), value, locked };
+}
 
 // ---------- manual sells ----------
 const sellPending = (t, b) => state.pending.some((p) => p.action === "sell" && (p.split_id === `${t}|${b}` || p.split_id === `${t}|all`))
@@ -511,6 +526,19 @@ function askSell(ticker, broker, what = "all") {
 $("#sell-form").addEventListener("submit", (e) => { e.preventDefault(); askSell($("#sf-t").value.trim().toUpperCase(), $("#sf-b").value, $("#sf-w").value); });
 $("#sell-cancel").addEventListener("click", () => { sellAsk = null; $("#sell-dlg").close(); });
 document.addEventListener("click", (e) => {
+  if (!e.target.closest("#sell-left")) return;
+  const p = leftoverPlan();
+  if (!p.tickers.length) return;
+  sellAsk = { bulk: p.tickers };
+  $("#sell-dlg").classList.remove("warn");
+  $("#sell-h").textContent = `Sell all leftovers?`;
+  $("#sell-text").textContent = `Your PC sells the leftover fraction of ${p.tickers.length} ticker${p.tickers.length > 1 ? "s" : ""} ` +
+    `(about ${money(p.value)}) at every broker, in one batch: ${p.tickers.join(", ")}. Whole shares stay. Split-pending tickers` +
+    ` and Robinhood pieces under $1 are skipped.`;
+  $("#sell-go").textContent = p.tickers.length > 1 ? `Sell ${p.tickers.length} leftovers` : `Sell the leftover`;
+  $("#sell-dlg").showModal();
+});
+document.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-sell]");
   if (!b) return;
   const [t, br] = b.dataset.sell.split("|");
@@ -522,12 +550,14 @@ $("#sell-confirm").addEventListener("submit", async (e) => {
   $("#sell-go").disabled = true;
   try {
     if (!DEMO) {
-      const r = await fetch(API + "/command", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify({ action: "sell", ...a }) });
+      const body = a.bulk ? { action: "sell_many", tickers: a.bulk, broker: "all", what: "fraction" } : { action: "sell", ...a };
+      const r = await fetch(API + "/command", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(String(r.status));
     }
-    sent.set(`sell:${a.ticker}|${a.broker}`, "sell");
+    if (a.bulk) a.bulk.forEach((t) => sent.set(`sell:${t}|all`, "sell")); else sent.set(`sell:${a.ticker}|${a.broker}`, "sell");
     $("#sell-dlg").close(); sellAsk = null; $("#sf-t").value = "";
-    toast(`Sell sent. Your PC sells ${a.ticker} within a minute while the market is open.`);
+    toast(a.bulk ? `Sent ${a.bulk.length} leftover sells. Your PC sells them in one batch, within a minute or two while the market is open.`
+      : `Sell sent. Your PC sells ${a.ticker} within a minute while the market is open.`);
     render();
   } catch {
     toast("Couldn’t reach the server. Check your connection and try again.");
