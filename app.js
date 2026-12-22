@@ -295,6 +295,24 @@ function renderPositions(p) {
   }).join("")}</tbody></table>`;
 }
 
+// accounts a broker said were short on cash at the last buy: add money there before the next buy-by close
+function renderCash() {
+  const rows = health().flatMap((h) => (h.low_cash || []).map((c) => ({ ...c, broker: h.broker })));
+  let box = document.getElementById("cash-alert");
+  if (!box) {
+    const up = document.getElementById("upcoming")?.closest("section");
+    if (!up) return;
+    box = document.createElement("section");
+    box.id = "cash-alert"; box.className = "block"; box.dataset.panel = "overview";
+    box.setAttribute("role", "status");
+    up.parentNode.insertBefore(box, up);
+  }
+  box.hidden = !rows.length;
+  if (!rows.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="block-head"><h2>\u{1F4B5} Needs cash</h2><p class="hint">These accounts couldn\u2019t buy. Add a few dollars; SplitSnag retries before the buy-by close and clears this when it buys.</p></div>
+    <ul class="brokers">${rows.map((c) => `<li><span><b>${esc(bname(c.broker))} ${esc(c.account)}</b></span><span>${esc(c.need || "not enough cash")}</span><span class="pct">${esc(c.ticker || "")}</span></li>`).join("")}</ul>`;
+}
+
 function renderBrokers(p) {
   const configured = state.status?.info?.brokers || [];
   const names = [...new Set([...Object.keys(p.brokers), ...configured])];
@@ -586,7 +604,7 @@ function heroBooks(s) {
 
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(p); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderFeed();
+  renderEngine(); renderHero(p); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderCash(); renderFeed();
 }
 
 // ---------- actions ----------
