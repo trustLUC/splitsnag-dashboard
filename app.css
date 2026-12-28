@@ -331,3 +331,9 @@ p.off { margin: 10px 14px; }
 .sell-btn.all { margin: 0; }
 .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.lock-btn { margin-left: 8px; padding: 1px 8px; border-radius: 99px; font: 600 11px/1.6 inherit; color: var(--mute, #8BA0C0); background: transparent; border: 1px solid rgba(139, 160, 192, .35); cursor: pointer; vertical-align: middle; }
+.lock-btn:hover { color: #FFD58A; border-color: rgba(255, 196, 92, .45); }
+.lock-btn.on { color: #FFD58A; border-color: rgba(255, 196, 92, .45); background: rgba(255, 196, 92, .10); }
+.lock-btn:focus-visible { outline: 2px solid #FFD58A; outline-offset: 2px; }
+.lt.kept { background: rgba(139, 160, 192, .14); color: #C8D4E8; }
