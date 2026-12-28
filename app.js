@@ -54,7 +54,7 @@ function ago(iso) {
 }
 
 // ---------- data ----------
-let state = { status: null, splits: [], fills: [], events: [], pending: [] };
+let state = { status: null, splits: [], fills: [], events: [], pending: [], locks: [] };
 let sent = new Map(); // split id -> action sent this session
 
 async function load() {
@@ -63,6 +63,7 @@ async function load() {
   if (r.status === 401) { localStorage.removeItem(KEY_NAME); showGate("That key didn’t work. Paste the dashboard key from your PC."); throw new Error("unauthorized"); }
   if (!r.ok) throw new Error("feed " + r.status);
   state = await r.json();
+  state.locks = state.locks || [];
 }
 
 function pnl() {
@@ -355,6 +356,27 @@ function protectedWhy(t) {
   if (!s || !s.market_date || s.market_date < addDays(today, -14)) return "";
   return s.market_date > today ? `Bought for split · splits ${fmtDay(s.market_date)}` : "Split done · waiting for the round-up";
 }
+// Your own locks: tickers you keep as investments. SplitSnag never treats them as leftovers or sells them in bulk.
+const lockFlip = new Map(); // ticker -> locked, while the change is on its way
+const isLocked = (t) => lockFlip.has(t) ? lockFlip.get(t) : (state.locks || []).includes(t) || (state.status?.holdings || []).some((h) => h.ticker === t && h.locked);
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-lock]");
+  if (!b) return;
+  const t = b.dataset.lock, lock = !isLocked(t);
+  b.disabled = true;
+  try {
+    if (!DEMO) {
+      const r = await fetch(API + "/command", { method: "POST", headers: { "x-snag-key": getKey(), "content-type": "application/json" }, body: JSON.stringify({ action: lock ? "lock" : "unlock", ticker: t }) });
+      if (!r.ok) throw new Error(String(r.status));
+    }
+    lockFlip.set(t, lock);
+    state.locks = lock ? [...new Set([...(state.locks || []), t])] : (state.locks || []).filter((x) => x !== t);
+    toast(lock ? `${t} locked. SplitSnag won’t treat it as a leftover or sell it in bulk.` : `${t} unlocked.`);
+    render();
+  } catch {
+    toast("Couldn’t reach the server. Check your connection and try again.");
+  } finally { b.disabled = false; }
+});
 const health = () => state.status?.health || [];
 const brokerOrder = () => {
   const h = health().map((x) => x.broker);
@@ -450,7 +472,7 @@ function renderHoldings() {
   const by = new Map();
   for (const h of all) { if (!by.has(h.ticker)) by.set(h.ticker, {}); by.get(h.ticker)[h.broker] = h; }
   let tickers = [...by.keys()].sort();
-  const isLeft = (t) => Object.values(by.get(t)).some((h) => h.fractions > 0);
+  const isLeft = (t) => !isLocked(t) && Object.values(by.get(t)).some((h) => h.fractions > 0 && h.leftover);
   const nLeft = tickers.filter(isLeft).length;
   const total = all.reduce((n, h) => n + (h.value || 0), 0);
   $("#hd-hint").textContent = `${tickers.length} tickers · ${money(total)} · ${nLeft} with leftovers`;
@@ -469,6 +491,8 @@ function renderHoldings() {
     const queued = sellPending(h.ticker, h.broker);
     const lock = protectedWhy(h.ticker);
     if (lock) tag = `<span class="lt lock" title="Selling now gives up the round-up">${esc(lock)}</span>`;
+    else if (h.fractions && !h.leftover) tag = "";
+    if (isLocked(h.ticker)) tag = `<span class="lt kept" title="You locked it: not a leftover, never sold in bulk">Kept</span>`;
     const sell = queued ? `<span class="lt selling">Sell sent</span>`
       : lock ? `<button type="button" class="sell-btn locked" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="${esc(h.ticker)} at ${esc(bname(h.broker))} is protected: ${esc(lock)}">🔒 Locked</button>`
       : `<button type="button" class="sell-btn" data-sell="${esc(h.ticker)}|${esc(h.broker)}" aria-label="Sell ${esc(h.ticker)} at ${esc(bname(h.broker))}">Sell</button>`;
@@ -476,12 +500,14 @@ function renderHoldings() {
   };
   const left = leftoverPlan();
   const bulk = left.tickers.length ? `<div class="bulk-bar"><button type="button" class="btn danger" id="sell-left">Sell all leftovers · ${left.tickers.length} ticker${left.tickers.length > 1 ? "s" : ""} · ~${money(left.value)}</button>
-    <span class="hint">Every leftover fraction at every broker, in one go. Skips split-pending tickers${left.locked ? ` (${left.locked})` : ""}. Robinhood pieces under $1 go out as Sell All.</span></div>` : "";
+    <span class="hint">Every leftover fraction at every broker, in one go. Skips split-pending and locked tickers${left.locked ? ` (${left.locked})` : ""}. Robinhood pieces under $1 go out as Sell All.</span></div>` : "";
   $("#holdings").innerHTML = bulk + (tickers.length ? `<table class="grid hold"><thead><tr><th scope="col">Ticker</th>${brokers.map((b) => `<th scope="col">${esc(bname(b))}</th>`).join("")}<th scope="col">Value</th><th scope="col"><span class="sr">Sell everywhere</span></th></tr></thead><tbody>
     ${tickers.map((t) => {
       const row = by.get(t), val = Object.values(row).reduce((n, h) => n + (h.value || 0), 0);
       const lk = protectedWhy(t);
-      return `<tr class="${lk ? "locked-row" : ""}"><th scope="row"><span class="tk">${esc(t)}</span>${lk ? `<span class="lock-pill">🔒 Split pending</span>` : ""}</th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all${lk ? " locked" : ""}" data-sell="${esc(t)}|all">${lk ? "🔒 Locked" : "Sell all"}</button>` : ""}</td></tr>`;
+      const mine = isLocked(t);
+      const lockBtn = `<button type="button" class="lock-btn${mine ? " on" : ""}" data-lock="${esc(t)}" aria-pressed="${mine}" title="${mine ? "Unlock: SplitSnag may treat fractions as leftovers again" : "Lock: keep this ticker, never treat it as a leftover"}">${mine ? "🔒 Locked" : "Lock"}</button>`;
+      return `<tr class="${lk || mine ? "locked-row" : ""}"><th scope="row"><span class="tk">${esc(t)}</span>${lk ? `<span class="lock-pill">🔒 Split pending</span>` : ""}${lockBtn}</th>${brokers.map((b) => cellH(row[b])).join("")}<td class="num-t">${money(val)}</td><td>${Object.keys(row).length > 1 ? `<button type="button" class="sell-btn all${lk ? " locked" : ""}" data-sell="${esc(t)}|all">${lk ? "🔒 Locked" : "Sell all"}</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table>` : `<p class="empty-note">No tickers match.</p>`);
 }
 $("#hd-q").addEventListener("input", renderHoldings);
@@ -489,8 +515,8 @@ $("#hd-q").addEventListener("input", renderHoldings);
 function leftoverPlan() {
   const out = new Set(); let value = 0, locked = 0;
   for (const h of state.status?.holdings || []) {
-    if (!h.fractions || h.leftover === "cant_sell") continue;
-    if (protectedWhy(h.ticker)) { locked++; continue; }
+    if (!h.fractions || !h.leftover || h.leftover === "cant_sell") continue;
+    if (protectedWhy(h.ticker) || isLocked(h.ticker)) { locked++; continue; }
     if (sellPending(h.ticker, h.broker)) continue;
     out.add(h.ticker);
     value += Math.max(0, (h.qty || 0) - (h.whole || 0)) * (h.price || 0);
@@ -525,6 +551,7 @@ $("#sf-t").addEventListener("input", renderSells);
 let sellAsk = null;
 function askSell(ticker, broker, what = "all") {
   if (!/^[A-Z0-9.\-]{1,12}$/.test(ticker)) { toast("Type a ticker, like SMTK."); return; }
+  if (isLocked(ticker)) { toast(`${ticker} is locked. Press 🔒 Locked next to it to unlock, then sell.`); return; }
   const lock = protectedWhy(ticker);
   sellAsk = { ticker, broker, what, ...(lock ? { force: true } : {}) };
   const where = broker === "all" ? "at every broker" : `at ${bname(broker)}`;
@@ -801,7 +828,7 @@ function demoData() {
   ];
   return {
     status: { heartbeat: new Date().toISOString(), health: healthD, holdings: holdingsD, info: { dry_run: true, auto_buy: true, brokers, last_scan: new Date(Date.now() - 4 * 6e4).toISOString() } },
-    splits, fills, pending: [],
+    splits, fills, pending: [], locks: ["SPY"],
     events: [
       { at: new Date(Date.now() - 2 * 6e4).toISOString(), title: "New split: BGL", body: "BGL 1-for-20 GO, buy by today ~$0.68/acct. will auto-buy." },
       { at: new Date(Date.now() - 3 * 36e5).toISOString(), title: "Sold AIFC", body: "Fidelity: 1/1 | Schwab: 1/1" },
