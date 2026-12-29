@@ -80,7 +80,17 @@ function pnl() {
     by.set(f.split_id, p);
   }
   const splits = new Map(state.splits.map((s) => [s.id, s]));
-  let realized = 0, unreal = 0, openAccts = 0, hits = 0, done = 0;
+  // live holdings by ticker|broker. Public shows a temporary symbol (like F047306) while a split settles: those
+  // are matched to the split at that broker holding the same number of accounts.
+  const held = new Map(), temp = [];
+  for (const h of (state.status && state.status.holdings) || []) {
+    const k = String(h.ticker).toUpperCase() + "|" + h.broker;
+    const prev = held.get(k);
+    held.set(k, prev ? { ...prev, value: prev.value + Number(h.value || 0), accounts: prev.accounts + Number(h.accounts || 0) } : { ...h, value: Number(h.value || 0), accounts: Number(h.accounts || 0) });
+    if (/^[A-Z]\d{6}$/.test(String(h.ticker))) temp.push({ ...h, used: false });
+  }
+  const today = todayET();
+  let realized = 0, unreal = 0, openAccts = 0, hits = 0, done = 0, missing = 0;
   const brokers = {}, timeline = [];
   for (const [id, p] of by) {
     const cpa = p.bought ? p.cost / p.bought : 0;
@@ -88,8 +98,26 @@ function pnl() {
     p.realized = p.proceeds - cpa * closed;
     p.open = Math.max(0, p.bought - closed);
     const s = splits.get(id);
-    p.unreal = p.open && s && s.price != null ? p.open * (Number(s.price) - cpa) : 0;
-    realized += p.realized; unreal += p.unreal; openAccts += p.open; hits += p.roundups; done += closed;
+    const tk = String((s && s.ticker) || id.split("|")[0]).toUpperCase();
+    const split = !!(s && s.market_date && s.market_date <= today);
+    p.unreal = 0; p.missing = 0; p.value = 0;
+    for (const [name, b] of Object.entries(p.brokers)) {
+      const ob = Math.max(0, b.bought - b.roundups - b.leftovers);
+      b.missing = 0;
+      if (!ob) continue;
+      let h = held.get(tk + "|" + name);
+      if (!h) {
+        const t = ob >= 3 && temp.find((x) => !x.used && x.broker === name && Number(x.accounts) === ob);
+        if (t) { t.used = true; h = t; }
+      }
+      if (h && Number(h.price) > 0) {
+        const v = Number(h.value) * Math.min(1, ob / (Number(h.accounts) || ob));
+        p.value += v; p.unreal += v - cpa * ob;
+      } else if (!h && split) {
+        b.missing = ob; p.missing += ob;  // gone from the account, no sale recorded yet: counted at cost
+      }
+    }
+    realized += p.realized; unreal += p.unreal; openAccts += p.open - p.missing; hits += p.roundups; done += closed; missing += p.missing;
     for (const [name, b] of Object.entries(p.brokers)) {
       const t = brokers[name] || (brokers[name] = { bought: 0, roundups: 0, leftovers: 0, pl: 0 });
       t.bought += b.bought; t.roundups += b.roundups; t.leftovers += b.leftovers;
@@ -102,10 +130,11 @@ function pnl() {
   const cpaOf = (id) => { const p = by.get(id); return p && p.bought ? p.cost / p.bought : 0; };
   for (const f of [...state.fills].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
     if (f.side === "buy") continue;
-    run += Number(f.qty) * Number(f.price || 0) - cpaOf(f.split_id);
+    // a round-up sell closes one account per share; a leftover sell closes one account
+    run += Number(f.qty) * Number(f.price || 0) - cpaOf(f.split_id) * (f.side === "sell" ? Number(f.qty) : 1);
     timeline.push({ at: f.at, v: run });
   }
-  return { by, realized, unreal, total: realized + unreal, openAccts, hitRate: done ? hits / done : null, brokers, timeline };
+  return { by, realized, unreal, total: realized + unreal, openAccts, missing, hitRate: done ? hits / done : null, brokers, timeline };
 }
 
 // ---------- render ----------
@@ -170,14 +199,14 @@ function renderHero(p) {
       <div>
         <p class="when">Nothing left to buy</p>
         <p class="pl ${p.total >= 0 ? "up" : "down"}">${esc(money(p.total, true))}</p>
-        <p class="company">Total P&amp;L · ${esc(money(p.realized, true))} realized, ${esc(money(p.unreal, true))} still open${p.hitRate != null ? ` · ${Math.round(p.hitRate * 100)}% rounded up` : ""}</p>
+        <p class="company">Total P&amp;L · ${esc(money(p.realized, true))} realized, ${esc(money(p.unreal, true))} still open${p.hitRate != null ? ` · ${Math.round(p.hitRate * 100)}% rounded up` : ""}${p.missing ? ` · ${p.missing} accounts with no sale recorded` : ""}</p>
         <p class="hint">SplitSnag checks SEC filings every 15 minutes. The next split to buy shows up here.</p>
       </div>
       <div class="hero-side">
         <h2 class="works-h">In the works${works.length ? ` <span>${works.length}</span>` : ""}</h2>
         ${works.length ? `<ul class="works">${works.slice(0, 6).map((s) => {
           const o = p.by.get(s.id);
-          return `<li><span class="tk">${esc(s.ticker)}</span><span class="st">${esc(stageOf(s))}</span>${o && o.open ? `<span class="n">${o.open} acct${o.open > 1 ? "s" : ""}</span>` : ""}</li>`;
+          return `<li><span class="tk">${esc(s.ticker)}</span><span class="st">${esc(stageOf(s))}</span>${o && o.missing ? `<span class="n gone" title="These shares left the account but no sale was recorded yet. SplitSnag checks the broker's history for the cash.">${o.missing} not found</span>` : o && o.open ? `<span class="n">${o.open} acct${o.open > 1 ? "s" : ""}</span>` : ""}</li>`;
         }).join("")}</ul>${works.length > 6 ? `<p class="hint">+${works.length - 6} more on the Hold &amp; sell tab</p>` : ""}`
           : `<p class="hint">Nothing waiting on a split. Bought tickers show here until they're sold.</p>`}
         ${byHand ? `<p class="hint">Fidelity is by hand: check the alerts for what to buy or sell there.</p>` : ""}
@@ -264,7 +293,7 @@ function renderUpcoming() {
 function renderMoney(p) {
   $("#pnl-total").textContent = money(p.total, true);
   $("#pnl-total").className = "big " + cls(p.total);
-  $("#pnl-split").innerHTML = `${money(p.realized, true)} realized, ${money(p.unreal, true)} still open`;
+  $("#pnl-split").innerHTML = `${money(p.realized, true)} realized, ${money(p.unreal, true)} still open${p.missing ? `, ${p.missing} accounts with no sale recorded (counted at cost)` : ""}`;
   const bought = state.splits.filter((s) => p.by.has(s.id)).length;
   $("#facts").innerHTML = `
     <div><dt>Splits played</dt><dd>${bought}</dd></div>
@@ -289,6 +318,7 @@ function renderPositions(p) {
     const x = p.by.get(s.id);
     const pills = x ? Object.entries(x.brokers).map(([b, v]) => {
       const done = v.roundups + v.leftovers;
+      if (v.missing) return `<span class="pill wait gone" title="Not in the account anymore and no sale recorded yet">${esc(b)} ${done}/${v.bought} · ${v.missing} not found</span>`;
       return `<span class="pill ${done >= v.bought ? "ok" : "wait"}">${esc(b)} ${done}/${v.bought}</span>`;
     }).join("") : "";
     return `<tr><td><span class="tk">${esc(s.ticker)}</span><br><span class="hint">split ${esc(fmtDay(s.market_date))}</span></td><td><div class="pills">${pills}</div></td>
