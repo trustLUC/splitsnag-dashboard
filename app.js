@@ -442,7 +442,13 @@ function renderLogins() {
       ${c.bad.map((h) => `<span class="chip bad-chip">${esc(bname(h.broker))} login problem</span>`).join("")}</div>
     <p class="hint">${c.ok.length} of ${c.hs.length} brokers logged in${c.bad.length ? ` · ${c.bad.length} need${c.bad.length === 1 ? "s" : ""} attention` : ""}</p>`;
   const order = { ok: 0, failed: 1, unknown: 2, not_set_up: 3 };
-  $("#logins").innerHTML = [...hs].sort((a, b) => order[a.state] - order[b.state]).map((h) => {
+  // only brokers you're signed into by default; the ones not set up sit behind a show/hide toggle (remembered here)
+  let showAll = false;
+  try { showAll = localStorage.getItem("snag_show_unset_logins") === "1"; } catch (e) { /* storage off: stay hidden */ }
+  const unset = hs.filter((h) => h.state === "not_set_up");
+  const shown = showAll ? hs : hs.filter((h) => h.state !== "not_set_up");
+  const toggle = unset.length ? `<li class="login-toggle" style="list-style:none;grid-column:1/-1;border:0;background:none;padding:0"><button class="btn small ghost" type="button" data-unset-toggle>${showAll ? `Hide ${unset.length} not set up` : `Show ${unset.length} not set up (${unset.map((h) => esc(bname(h.broker))).join(", ")})`}</button></li>` : "";
+  $("#logins").innerHTML = [...shown].sort((a, b) => order[a.state] - order[b.state]).map((h) => {
     const [label, tone] = LOGIN[h.state] || LOGIN.unknown;
     const n = h.accounts?.length || 0;
     const count = h.state === "not_set_up" ? "" : `<p class="acct-n"><b>${n || h.configured || 0}</b> account${(n || h.configured) === 1 ? "" : "s"}${h.configured && n && h.configured !== n ? ` <span class="hint">from ${h.configured} login${h.configured > 1 ? "s" : ""}</span>` : ""}</p>`;
@@ -453,8 +459,13 @@ function renderLogins() {
       ${h.state === "failed" && h.error ? `<p class="lerr">${esc(h.error)}</p>` : ""}
       ${h.state === "not_set_up" ? `<p class="hint">Run SplitSnag Brokers on your PC to add it.</p>` : h.checked_at ? `<p class="hint">Checked ${esc(ago(h.checked_at))}</p>` : ""}
       ${list}</li>`;
-  }).join("");
+  }).join("") + toggle;
 }
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-unset-toggle]")) return;
+  try { localStorage.setItem("snag_show_unset_logins", localStorage.getItem("snag_show_unset_logins") === "1" ? "0" : "1"); } catch (err) { /* ignore */ }
+  renderLogins();
+});
 
 function bookRows() {
   const t = todayET(), since = addDays(t, -30);
