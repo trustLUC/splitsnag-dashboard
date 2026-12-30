@@ -651,7 +651,7 @@ $("#sell-confirm").addEventListener("submit", async (e) => {
 });
 
 // ---------- tabs ----------
-const TABS = ["overview", "sell", "brokers", "activity"];
+const TABS = ["overview", "results", "sell", "brokers", "activity"];
 function showTab() {
   const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   document.querySelectorAll("[data-panel]").forEach((el) => { el.hidden = el.dataset.panel !== t; });
@@ -670,9 +670,91 @@ function heroBooks(s) {
   }).join("")}</ul>`;
 }
 
+// ---------- results: profit by period, and how each split turned out ----------
+let resView = "month", resFilter = "all";
+function periodRows(p, view) {
+  const cpaOf = (id) => { const x = p.by.get(id); return x && x.bought ? x.cost / x.bought : 0; };
+  const key = (iso) => {
+    const d = new Date(iso);
+    if (view === "month") return d.toLocaleDateString("en-CA", { timeZone: "America/Chicago" }).slice(0, 7);
+    const day = new Date(d.toLocaleDateString("en-CA", { timeZone: "America/Chicago" }) + "T12:00:00Z");
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));   // Monday of that week
+    return day.toISOString().slice(0, 10);
+  };
+  const rows = new Map();
+  for (const f of state.fills) {
+    if (f.side === "buy" || !f.at) continue;
+    const v = Number(f.qty) * Number(f.price || 0) - cpaOf(f.split_id) * (f.side === "sell" ? Number(f.qty) : 1);
+    const k = key(f.at), r = rows.get(k) || { v: 0, splits: new Set(), up: 0 };
+    r.v += v; r.splits.add(f.split_id); if (f.side === "sell") r.up += Number(f.qty);
+    rows.set(k, r);
+  }
+  return [...rows.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+}
+function splitOutcome(s, x) {
+  const today = todayET();
+  if (!s.market_date || s.market_date > today) return { k: "pending", label: "Not split yet", cls: "" };
+  let up = 0, frac = 0, none = 0, wait = 0;
+  for (const b of Object.values(x.brokers)) {
+    const ob = Math.max(0, b.bought - b.roundups - b.leftovers);
+    up += b.roundups; frac += b.leftovers; none += b.missing || 0; wait += Math.max(0, ob - (b.missing || 0));
+  }
+  // right after a split the shares leave the account for a few days (temporary symbol) before the round-up lands
+  const fresh = addDays(s.market_date, 7) > today;
+  if (!up && !frac && (!none || fresh)) return { k: "waiting", label: fresh ? "Just split, waiting for round-up" : "Split, holding shares", cls: "wait" };
+  if (up && !frac && !none) return { k: "up", label: wait ? "Rounded up, selling" : "Rounded up", cls: "ok" };
+  if (up) return { k: "partial", label: "Partly rounded up", cls: "wait" };
+  return { k: "no", label: none && !frac ? "No share back (cash instead?)" : "Didn't round up", cls: "bad" };
+}
+function renderResults(p) {
+  // money by period
+  const now = new Date();
+  const ck = (d) => d.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const months = periodRows(p, "month"), weeks = periodRows(p, "week");
+  const thisMonth = ck(now).slice(0, 7);
+  const monday = (() => { const d = new Date(ck(now) + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+  const pick = (list, k) => (list.find(([x]) => x === k) || [k, { v: 0 }])[1].v;
+  const ytd = months.filter(([m]) => m.startsWith(thisMonth.slice(0, 4))).reduce((n, [, r]) => n + r.v, 0);
+  const avg = months.length ? months.reduce((n, [, r]) => n + r.v, 0) / months.length : 0;
+  const cell = (k, v, sub) => `<div><dt>${k}</dt><dd class="${cls(v)}">${esc(money(v, true))}${sub ? `<small>${esc(sub)}</small>` : ""}</dd></div>`;
+  $("#res-facts").innerHTML = cell("This week", pick(weeks, monday), "since Monday") + cell("This month", pick(months, thisMonth), new Date(thisMonth + "-15T12:00:00Z").toLocaleDateString(undefined, { month: "long", timeZone: "UTC" }))
+    + cell("This year", ytd, thisMonth.slice(0, 4)) + cell("Average month", avg, `${months.length} month${months.length === 1 ? "" : "s"} with sales`);
+  document.querySelectorAll("#res-seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === resView)));
+  const list = resView === "month" ? months : weeks;
+  const label = (k) => resView === "month" ? new Date(k + "-15T12:00:00Z").toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" })
+    : "Week of " + new Date(k + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  $("#res-periods").innerHTML = list.length ? `<table class="ptable"><thead><tr><th>${resView === "month" ? "Month" : "Week"}</th><th>Splits sold</th><th>Round-up shares sold</th><th>Profit</th></tr></thead><tbody>${list.map(([k, r]) =>
+    `<tr><td>${esc(label(k))}</td><td>${r.splits.size}</td><td>${r.up}</td><td class="${cls(r.v)}">${esc(money(r.v, true))}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="empty-note">Profit shows up here as round-up shares sell.</p>`;
+  // how each split turned out
+  const rows = state.splits.filter((s) => p.by.has(s.id) && p.by.get(s.id).bought)
+    .map((s) => ({ s, x: p.by.get(s.id), o: splitOutcome(s, p.by.get(s.id)) }))
+    .sort((a, b) => String(b.s.market_date || "").localeCompare(String(a.s.market_date || "")));
+  const count = (k) => rows.filter((r) => r.o.k === k).length;
+  const chips = [["all", "All", rows.length], ["up", "Rounded up", count("up")], ["partial", "Partly", count("partial")], ["no", "Didn't round up", count("no")], ["waiting", "Split, holding", count("waiting")], ["pending", "Not split yet", count("pending")]];
+  $("#res-chips").innerHTML = chips.map(([k, l, n]) => `<button type="button" class="btn small" data-res="${k}" aria-pressed="${k === resFilter}">${l} <span class="hint">${n}</span></button>`).join("");
+  const shown = rows.filter((r) => resFilter === "all" || r.o.k === resFilter);
+  $("#res-splits").innerHTML = shown.length ? `<table class="ptable"><thead><tr><th>Split</th><th>Result</th><th>By broker</th><th>Profit</th></tr></thead><tbody>${shown.map(({ s, x, o }) => {
+    const pills = Object.entries(x.brokers).map(([b, v]) => {
+      const ob = Math.max(0, v.bought - v.roundups - v.leftovers - (v.missing || 0));
+      const bits = [v.roundups && `${v.roundups} rounded up`, ob && `${ob} holding`, v.leftovers && `${v.leftovers} fraction only`, v.missing && `${v.missing} no share`].filter(Boolean);
+      const c = v.missing || v.leftovers ? (v.roundups ? "wait" : "bad") : v.roundups ? "ok" : "";
+      return `<span class="pill ${c}" title="${esc(bits.join(", "))}">${esc(bname(b))}: ${esc(bits.join(", ") || v.bought + " bought")}</span>`;
+    }).join("");
+    const pl = x.realized + x.unreal;
+    return `<tr><td><span class="tk">${esc(s.ticker)}</span><br><span class="hint">split ${esc(fmtDay(s.market_date))}${s.ratio ? ` · 1-for-${esc(s.ratio)}` : ""}</span></td>
+      <td><span class="pill ${o.cls}">${esc(o.label)}</span></td><td><div class="pills">${pills}</div></td><td class="${cls(pl)}">${esc(money(pl, true))}</td></tr>`;
+  }).join("")}</tbody></table>` : `<p class="empty-note">Nothing here yet.</p>`;
+}
+document.addEventListener("click", (e) => {
+  const seg = e.target.closest("#res-seg button"), chip = e.target.closest("#res-chips button");
+  if (seg) { resView = seg.dataset.v; renderResults(pnl()); }
+  if (chip) { resFilter = chip.dataset.res; renderResults(pnl()); }
+});
+
 function render() {
   const p = pnl();
-  renderEngine(); renderHero(p); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderCash(); renderFeed();
+  renderEngine(); renderHero(p); renderMoney(p); renderLogins(); renderBooks(); renderHoldings(); renderSells(); renderUpcoming(); renderPositions(p); renderBrokers(p); renderCash(); renderFeed(); renderResults(p);
 }
 
 // ---------- actions ----------
