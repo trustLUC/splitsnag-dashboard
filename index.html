@@ -17,6 +17,16 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
+<style>
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg .btn.small { padding: 6px 12px; font-size: 14px; }
+.seg .btn[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.seg .btn[aria-pressed="true"] .hint { color: #dbe7ff; }
+.chips { margin-bottom: 12px; }
+.res-facts { grid-template-columns: repeat(4, 1fr); margin-bottom: 16px; }
+@media (max-width: 700px) { .res-facts { grid-template-columns: 1fr 1fr; } }
+.pill.bad { background: rgba(239,68,68,.14); color: #fca5a5; }
+</style>
 </head>
 <body>
 <div id="gate" class="gate" hidden>
@@ -45,6 +55,7 @@
 
   <nav class="tabs" aria-label="Sections">
     <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#results" data-tab="results">Results</a>
     <a href="#sell" data-tab="sell">Hold &amp; sell</a>
     <a href="#brokers" data-tab="brokers">Brokers</a>
     <a href="#activity" data-tab="activity">Activity</a>
@@ -61,6 +72,21 @@
         <svg id="pnl-chart" class="chart" viewBox="0 0 600 140" preserveAspectRatio="none" role="img" aria-label="Cumulative profit over time"></svg>
       </div>
       <dl class="facts" id="facts"></dl>
+    </section>
+
+    <section class="block" data-panel="results" aria-labelledby="rp-h">
+      <div class="block-head"><h2 id="rp-h">Profit by period</h2>
+        <div class="head-right seg" id="res-seg"><button type="button" class="btn small" data-v="month">Monthly</button><button type="button" class="btn small" data-v="week">Weekly</button></div></div>
+      <dl class="facts res-facts" id="res-facts"></dl>
+      <div id="res-periods"></div>
+      <p class="hint">Counted when round-up shares and leftover fractions sell, by your time zone.</p>
+    </section>
+
+    <section class="block" data-panel="results" aria-labelledby="rs-h">
+      <div class="block-head"><h2 id="rs-h">How each split turned out</h2><p class="hint">Which ones rounded up and made money, and which didn’t</p></div>
+      <div class="seg chips" id="res-chips"></div>
+      <div class="grid-wrap" id="res-splits"></div>
+      <p class="hint">“No share back” means the shares left the account and nothing was sold, usually because the broker paid cash for the fraction (Robinhood does this).</p>
     </section>
 
     <section class="block" data-panel="brokers" aria-labelledby="lg-h">
